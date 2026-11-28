@@ -218,7 +218,7 @@ export function Interior({
       viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
       role="img"
       aria-label={label}
-      style={{ '--vcx': view.x + view.w / 2, '--vcy': view.y + view.h / 2, '--k': frame, '--fk': frame } as CSSProperties}
+      style={{ '--k': frame } as CSSProperties}
     >
       <Defs />
       <defs>
@@ -235,7 +235,10 @@ export function Interior({
         </clipPath>
       </defs>
 
-      <g className="i-cam">
+      <g
+        className="i-cam"
+        style={{ '--vcx': view.x + view.w / 2, '--vcy': view.y + view.h / 2, '--fk': frame } as CSSProperties}
+      >
         {/* ---- Living ---- */}
         <Room room={living}>
           <polygon className="i-vent" points={S.vent} />
@@ -287,10 +290,13 @@ export function Interior({
         {/* ---- Kitchen ---- */}
         <Room room={kitchen}>
           <polygon className="i-sunbeam i-sunbeam--kitchen" points={S.beams.kitchen} />
-          <polygon className="i-f" style={tint('#6e4a30')} points={S.sideDoor} />
-          <polygon className="i-f" style={tint('#d6d3cd')} points={S.battery} />
-          <polygon className="i-battery-level" points={S.batteryLevel} />
-          <Lines lines={[S.energy]} className="h-energy" />
+          {/* On the kitchen's side wall, which faces away from the exterior viewpoint. */}
+          <g className="i-sidewall">
+            <polygon className="i-f" style={tint('#6e4a30')} points={S.sideDoor} />
+            <polygon className="i-f" style={tint('#d6d3cd')} points={S.battery} />
+            <polygon className="i-battery-level" points={S.batteryLevel} />
+            <Lines lines={[S.energy]} className="h-energy" />
+          </g>
           <Furniture room={kitchen} />
           <g className="i-glasses">
             {S.glasses.map((g, i) => (

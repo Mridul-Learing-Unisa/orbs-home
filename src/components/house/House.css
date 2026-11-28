@@ -30,6 +30,15 @@
 @property --sky-mid { syntax: '<color>'; inherits: true; initial-value: #222a5c; }
 @property --sky-horizon { syntax: '<color>'; inherits: true; initial-value: #45336c; }
 @property --sun-color { syntax: '<color>'; inherits: true; initial-value: #ffd29a; }
+/* Per-element values (set on just the element that uses them, never inherited), so
+   changing them restyles one element rather than every shape inside it. */
+@property --px { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --py { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --k { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --vcx { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --vcy { syntax: '<number>'; inherits: false; initial-value: 0; }
+/* --fk inherits: the lock, outline and side-wall details inside the camera group read it. */
+@property --fk { syntax: '<number>'; inherits: true; initial-value: 1; }
 
 
 .house-stage {
@@ -146,16 +155,44 @@
   width: calc(var(--house-w) * 2);
   /* Half the parallax percentage, since the element is twice as wide. */
   transform: translate(calc(var(--px) * -0.7%), calc(var(--py) * -0.5%));
-  will-change: transform, opacity;
 }
-/* The glowing plane, placed and faded by HouseStage (--cut-x in SVG units, --cut-o). */
-.h-cutline {
+/* The slice (see HouseStage): two full-size wrappers sliding in opposite directions. */
+.slice,
+.slice-inner {
+  position: absolute;
+  inset: 0;
+}
+.slice {
+  overflow: hidden;
+}
+/* The section plane's line of light, moved and faded by HouseStage. */
+.cutline {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  width: 2px;
+  opacity: 0;
   pointer-events: none;
-  transform: translateX(calc(var(--cut-x, 0) * 1px));
-  opacity: var(--cut-o, 0);
+  will-change: transform, opacity;
+  background: linear-gradient(transparent, #fff 15%, #fff 85%, transparent);
 }
-.h-land {
-  opacity: var(--land-o, 1);
+.cutline::before {
+  content: '';
+  position: absolute;
+  inset: 0 -26px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c3) 55%, transparent), transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+}
+/* GPU layers only while flying, when the slice and fades are pure compositing. At
+   rest (and during a scene change, when every layer is being repainted anyway) they
+   stay ordinary layers, so the whole picture always updates together in one frame. */
+.is-flying .slice,
+.is-flying .slice-inner,
+.is-flying .house--land,
+.is-flying .house--building,
+.is-flying .interior {
+  will-change: transform, opacity;
 }
 .is-inside .house {
   pointer-events: none;
@@ -165,16 +202,18 @@
   width: calc(var(--house-w) + (var(--in-w) - var(--house-w)) * var(--k));
   translate: calc(-50% + var(--house-dx) + (var(--in-dx) - var(--house-dx)) * var(--k))
     calc(-50% + var(--house-dy) + (var(--in-dy) - var(--house-dy)) * var(--k));
-  opacity: var(--int-o, 0);
+  opacity: 0;
   pointer-events: none;
   transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Frame by frame while flying: no easing on top of the camera's own. */
 @media (prefers-reduced-motion: reduce) {
   .house--building,
-  .h-land,
+  .house--land,
   .interior {
-    transition: opacity 0.6s ease;
+    transition:
+      opacity 0.6s ease,
+      visibility 0.6s;
   }
 }
 /* Sun and moon are placed for the settled view; keep them out of the flight. */
@@ -302,13 +341,11 @@
 .h-spill {
   opacity: calc(min(1, var(--l) * 1.4) * (0.25 + var(--night) * 0.75));
 }
-.h-bloom polygon {
-  fill: #ffb766;
-  opacity: calc(var(--l) * var(--night) * 0.5);
+.h-bloom ellipse {
+  opacity: calc(var(--l) * var(--night) * 0.55);
 }
 .h-mirror {
-  fill: #ffc27a;
-  opacity: calc(var(--l) * 0.6);
+  opacity: calc(var(--l) * 0.55);
 }
 .h-water-sky {
   fill: var(--sky-horizon);

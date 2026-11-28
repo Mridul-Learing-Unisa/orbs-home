@@ -27,6 +27,7 @@ import {
   VIEW,
 } from './geometry';
 import type { Room } from './geometry';
+import { bounds } from './camera';
 
 type Line = [number, number, number, number];
 
@@ -177,26 +178,9 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
 
   if (layer === 'land') {
     return (
-      <svg {...frame} aria-hidden="true">
+      <svg {...frame} className="house house--land" aria-hidden="true">
 
         <defs>
-          {/* The slice: only what's right of the section plane survives. HouseStage moves
-              this rect's x as the plane sweeps; at rest it hides nothing. */}
-          <clipPath id="h-slice" clipPathUnits="userSpaceOnUse">
-            <rect id="h-slice-rect" x={VIEW.x - VIEW.w * 2} y={VIEW.y - VIEW.h * 2} width={VIEW.w * 5} height={VIEW.h * 5} />
-          </clipPath>
-          {/* The section plane's glow, as it slices through the house. */}
-          <linearGradient id="h-cut-glow" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="var(--c3)" stopOpacity="0" />
-            <stop offset="0.5" stopColor="var(--c3)" stopOpacity="0.55" />
-            <stop offset="1" stopColor="var(--c3)" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="h-cut-core" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#fff" stopOpacity="0" />
-            <stop offset="0.15" stopColor="#fff" stopOpacity="0.95" />
-            <stop offset="0.85" stopColor="#fff" stopOpacity="0.95" />
-            <stop offset="1" stopColor="#fff" stopOpacity="0" />
-          </linearGradient>
           <linearGradient id="h-sky" gradientUnits="userSpaceOnUse" x1="0" y1={-VIEW.h * 2} x2="0" y2="0">
             <stop offset="0" className="h-sky-top" />
             <stop offset="0.62" className="h-sky-mid" />
@@ -271,12 +255,17 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
             <stop offset="0.5" stopColor="#e4eeff" stopOpacity="0.6" />
             <stop offset="1" stopColor="#cfe0ff" stopOpacity="0" />
           </linearGradient>
-          <filter id="h-blur" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3" />
-          </filter>
-          <filter id="h-bloom" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="16" />
-          </filter>
+          {/* Soft glows as gradients, not blur filters: a filter would be recomputed on
+              every frame of a scene change, as the light levels animate. */}
+          <radialGradient id="h-bloom-glow">
+            <stop offset="0" stopColor="#ffb766" stopOpacity="0.9" />
+            <stop offset="0.55" stopColor="#ffb766" stopOpacity="0.35" />
+            <stop offset="1" stopColor="#ffb766" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="h-mirror-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#ffc27a" stopOpacity="0.85" />
+            <stop offset="1" stopColor="#ffc27a" stopOpacity="0.1" />
+          </linearGradient>
           <clipPath id="h-clip-water">
             <polygon points={POOL.water} />
           </clipPath>
@@ -330,8 +319,8 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
       role="img"
       aria-label={label}
     >
-      {/* The building and its garden: sliced away when stepping inside (see #h-slice). */}
-      <g className="h-building" clipPath="url(#h-slice)">
+      {/* The building and its garden: sliced away when stepping inside (see .slice). */}
+      <g className="h-building">
         {/* Pool, in front of the terrace. */}
         <polygon className="f" style={tint('#d2cdc4')} points={POOL.coping} />
         <polygon className="f" style={tint('#9fb5b6')} points={POOL.farWall} />
@@ -340,11 +329,9 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
         <g clipPath="url(#h-clip-water)">
           <polygon className="h-water-sky" points={POOL.water} />
           <polygon className="h-water-body" points={REFLECTIONS.body} />
-          <g filter="url(#h-blur)">
-            <polygon className="h-mirror h-room-0" points={REFLECTIONS.living} />
-            <polygon className="h-mirror h-room-1" points={REFLECTIONS.kitchen} />
-            <polygon className="h-mirror h-room-2" points={REFLECTIONS.bedroom} />
-          </g>
+          <polygon className="h-mirror h-room-0" points={REFLECTIONS.living} fill="url(#h-mirror-fade)" />
+          <polygon className="h-mirror h-room-1" points={REFLECTIONS.kitchen} fill="url(#h-mirror-fade)" />
+          <polygon className="h-mirror h-room-2" points={REFLECTIONS.bedroom} fill="url(#h-mirror-fade)" />
           <polygon className="h-pool-light" points={POOL.water} fill="url(#h-pool-light)" />
         </g>
 
@@ -357,10 +344,21 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
         ))}
 
         {/* Window bloom at night. */}
-        <g className="h-bloom" filter="url(#h-bloom)">
-          <polygon className="h-room-0" points={ROOMS.living.glass} />
-          <polygon className="h-room-1" points={ROOMS.kitchen.glass} />
-          <polygon className="h-room-2" points={ROOMS.bedroom.glass} />
+        <g className="h-bloom">
+          {([ROOMS.living, ROOMS.kitchen, ROOMS.bedroom] as Room[]).map((r) => {
+            const b = bounds([r.glass]);
+            return (
+              <ellipse
+                key={r.light}
+                className={`h-room-${r.light}`}
+                cx={b.x + b.w / 2}
+                cy={b.y + b.h / 2}
+                rx={b.w * 0.8}
+                ry={b.h * 0.95}
+                fill="url(#h-bloom-glow)"
+              />
+            );
+          })}
         </g>
 
         {/* Solar array: panels, a sheen that rises with output, and a glint sweeping across. */}
@@ -398,11 +396,6 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
         <polyline className="h-sweep" points={DETAILS.sweep} pathLength="100" />
       </g>
 
-      {/* The section plane: a line of light at the edge of the slice. */}
-      <g className="h-cutline">
-        <rect x={-VIEW.w * 0.02} y={VIEW.y - VIEW.h * 0.1} width={VIEW.w * 0.04} height={VIEW.h * 1.4} fill="url(#h-cut-glow)" />
-        <rect x={-1} y={VIEW.y - VIEW.h * 0.1} width={2} height={VIEW.h * 1.4} fill="url(#h-cut-core)" />
-      </g>
     </svg>
   );
 }

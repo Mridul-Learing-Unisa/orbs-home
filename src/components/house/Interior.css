@@ -54,7 +54,6 @@
 }
 .i-lamp {
   opacity: min(1, calc(var(--l) * 1.4));
-  mix-blend-mode: screen;
 }
 
 /* Spotlight: when a scene is about one room, the others step back into shadow. */
@@ -188,7 +187,8 @@
    the start of stepping in (and the end of stepping out), when the cutaway lies
    exactly under the exterior, nothing would cover them. They follow the camera
    instead (--fk: 0 at the exterior's viewpoint, 1 settled inside). */
-.i-lock {
+.i-lock,
+.i-sidewall {
   opacity: var(--fk, 1);
 }
 .is-armed .i-outline {
@@ -253,7 +253,6 @@
 }
 .i-projector-beam {
   opacity: 0;
-  mix-blend-mode: screen;
   transition: opacity 0.8s;
 }
 .scene-cinema .i-projector-beam {
@@ -265,7 +264,6 @@
 .i-sunbeam {
   --beam: 0;
   fill: url(#i-beam-warm);
-  mix-blend-mode: screen;
   opacity: calc(var(--beam) * (0.15 + var(--blinds) * 0.85));
   transition: opacity 1.6s;
 }
@@ -307,7 +305,6 @@
 /* Sleep: just a night-light by the bed. */
 .i-nightlight {
   opacity: 0;
-  mix-blend-mode: screen;
   transition: opacity 1.6s;
 }
 .scene-sleep .i-nightlight {

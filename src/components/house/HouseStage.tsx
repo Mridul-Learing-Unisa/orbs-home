@@ -144,13 +144,36 @@ export function HouseStage({ entered }: { entered: boolean }) {
   // reduced motion there's no sweep; the building crossfades instead.
   const sliced = flying ? wipe : progress === 1 && !still ? 1 : 0;
   // At rest exactly one house shows; mid-flight the building stays solid and the
-  // slice does the work.
+  // slice does the work. The landscape stays, dimmed while inside.
   const exteriorOpacity = flying ? 1 : progress === 1 ? 0 : 1;
+  const interiorOpacity = progress > 0 ? 1 : 0;
+  const landOpacity = flying ? land : progress === 1 ? 1 - LAND_DIM : 1;
+
+  // Everything that changes frame by frame is written straight onto the element it
+  // affects, as a transform or an opacity, so the browser only recomposites cached
+  // layers: nothing is restyled or repainted during the flight.
+  //  - each layer's opacity;
+  //  - the slice: an outer wrapper clips and slides right while the inner one slides
+  //    back left by the same amount, so the building stays put and is cut away from
+  //    the left, purely with transforms;
+  //  - the glowing plane, an HTML line moved with a transform.
   useLayoutEffect(() => {
-    const el = stage.current?.querySelector<SVGSVGElement>('.house--building');
-    const rect = stage.current?.querySelector('#h-slice-rect');
-    if (!el || !rect) return;
+    const root = stage.current;
+    const land = root?.querySelector<SVGSVGElement>('.house--land');
+    const el = root?.querySelector<SVGSVGElement>('.house--building');
+    const inside = root?.querySelector<SVGSVGElement>('.interior');
+    const outer = root?.querySelector<HTMLElement>('.slice');
+    const inner = root?.querySelector<HTMLElement>('.slice-inner');
+    const line = root?.querySelector<HTMLElement>('.cutline');
+    if (!root || !land || !el || !inside || !outer || !inner || !line) return;
+    land.style.opacity = String(landOpacity);
+    inside.style.opacity = String(interiorOpacity);
     el.style.opacity = String(exteriorOpacity);
+    // The view you're not in isn't painted at all at rest (opacity alone still paints
+    // it on every frame of a scene change). With reduced motion CSS delays the
+    // switch to the end of the crossfade (see House.css).
+    inside.style.visibility = interiorOpacity > 0 ? '' : 'hidden';
+    el.style.visibility = exteriorOpacity > 0 ? '' : 'hidden';
     // The clip keeps everything right of the plane. It travels across everything in
     // the layer (pool and garden lights included), so nothing pops in or out.
     // It crosses the pool and terrace briskly, then spends most of its time crossing
@@ -162,15 +185,27 @@ export function HouseStage({ entered }: { entered: boolean }) {
       sliced < LEAD_IN
         ? from + (sliced / LEAD_IN) * (walls - from)
         : walls + ((sliced - LEAD_IN) / (1 - LEAD_IN)) * (to - walls);
-    rect.setAttribute('x', (sliced > 0 ? x : VIEW.x - VIEW.w * 2).toFixed(1));
+    // From SVG units to the stage's pixels (the landscape layer shares the building's
+    // framing and parallax, so its box maps both).
+    const sr = root.getBoundingClientRect();
+    const lr = land.getBoundingClientRect();
+    const scale = lr.width / VIEW.w;
+    const cut = sliced > 0 ? lr.left - sr.left + (x - VIEW.x) * scale : 0;
+    // At rest: no transform at all, so the wrappers don't become layers of their own.
+    outer.style.transform = flying ? `translate3d(${cut.toFixed(1)}px,0,0)` : '';
+    inner.style.transform = flying ? `translate3d(${(-cut).toFixed(1)}px,0,0)` : '';
     // The glowing plane only shows over the walls: it fades in as it reaches them and
     // out as it leaves, so it never hangs in empty space or switches off abruptly.
     const ramp = 0.14 * (WALL_SPAN.x1 - WALL_SPAN.x0);
-    const inside = Math.min((x - WALL_SPAN.x0) / ramp, (WALL_SPAN.x1 - x) / ramp);
-    const glow = flying ? Math.min(1, Math.max(0, inside)) : 0;
-    el.style.setProperty('--cut-x', x.toFixed(1));
-    el.style.setProperty('--cut-o', (glow * glow * (3 - 2 * glow)).toFixed(3));
-  }, [exteriorOpacity, sliced, flying, wipe]);
+    const over = Math.min((x - WALL_SPAN.x0) / ramp, (WALL_SPAN.x1 - x) / ramp);
+    const glow = flying ? Math.min(1, Math.max(0, over)) : 0;
+    line.style.opacity = (glow * glow * (3 - 2 * glow)).toFixed(3);
+    if (glow > 0) {
+      line.style.top = `${(lr.top - sr.top - lr.height * 0.1).toFixed(1)}px`;
+      line.style.height = `${(lr.height * 1.4).toFixed(1)}px`;
+      line.style.transform = `translate3d(${cut.toFixed(1)}px,0,0)`;
+    }
+  }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
 
   // While a scene change morphs, hand-set values (lights, blinds) take the slow
   // scene timing too, so the whole house changes together.
@@ -195,10 +230,14 @@ export function HouseStage({ entered }: { entered: boolean }) {
     let frame = 0;
     let px = 0;
     let py = 0;
+    // Written onto just the elements that move (the variables don't inherit), so a
+    // pointer move restyles a handful of elements, not every shape in the house.
     const write = () => {
       frame = 0;
-      el.style.setProperty('--px', px.toFixed(3));
-      el.style.setProperty('--py', py.toFixed(3));
+      for (const t of el.querySelectorAll<SVGElement>('.house, .interior, .h-sky-layer')) {
+        t.style.setProperty('--px', px.toFixed(3));
+        t.style.setProperty('--py', py.toFixed(3));
+      }
     };
     const target = el.parentElement ?? el;
     const onMove = (e: PointerEvent) => {
@@ -255,10 +294,6 @@ export function HouseStage({ entered }: { entered: boolean }) {
     '--fx': cam.x,
     '--fy': cam.y,
     '--cs': cam.s,
-    // The landscape stays, dimmed while inside. (The exterior's own fade is written
-    // onto its layer above; with reduced motion CSS crossfades both.)
-    '--land-o': flying ? land : progress === 1 ? 1 - LAND_DIM : 1,
-    '--int-o': progress > 0 ? 1 : 0,
   } as CSSProperties;
 
   const state = `${describeLights(lights)}, ${describeBlinds(blinds)}${armed ? ', alarm armed' : ''}`;
@@ -292,9 +327,14 @@ export function HouseStage({ entered }: { entered: boolean }) {
           frame={flying ? t : 1}
         />
       </div>
-      <div className="house-view" aria-hidden={entered}>
-        <House layer="building" label={outsideLabel} />
+      <div className="slice">
+        <div className="slice-inner">
+          <div className="house-view" aria-hidden={entered}>
+            <House layer="building" label={outsideLabel} />
+          </div>
+        </div>
       </div>
+      <div className="cutline" aria-hidden="true" />
     </div>
   );
 }
