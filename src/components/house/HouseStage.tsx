@@ -1,356 +1,442 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { HOUSE_SCENES } from '../../data/houseScenes';
-import { LIGHT_ROOMS, SCENES, SOLAR_MAX_KW } from '../../data/scenes';
-import { prefersRichMotion } from '../../hooks/motion';
-import { useHome } from '../../state/useHome';
-import { BUILDING_SPAN, VIEW, WALL_SPAN } from './geometry';
-import { House as HouseView } from './House';
-import { Interior as InteriorView } from './Interior';
-import { focusOn, SECTION, sectionAt, VIEW as SECTION_VIEW, viewAt, WINDOWS } from './section';
-import './House.css';
-import './Interior.css';
-
-/** Half the crossfade: fade‑out then fade‑in, pure GPU opacity. */
-const MORPH_MS = 1700;
-
-/** Stepping in or out: one continuous move, in two phases. */
-const FLIGHT_MS = 2800;
-/** Share of the move spent slicing the building open before the camera sets off. */
-const SLICE = 0.45;
-/** Share of the slice spent crossing the pool and terrace before it reaches the walls. */
-const LEAD_IN = 0.2;
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-/** Gentle ease for the slice: close to constant speed, so the plane glides across the
- *  house instead of racing through the middle of it. */
-const easeSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
-
-/**
- * The flight, from one progress value p (0 = outside, 1 = inside), in two phases:
- *  1. a glowing section plane sweeps across the building, slicing the facade away
- *     to reveal the cut-open house beneath at exactly the same angle (the section is
- *     drawn from the exterior camera);
- *  2. then the camera orbits round to face it square-on, while the landscape dims.
- * Stepping out plays it backwards: the camera returns, then the plane rebuilds the
- * facade as it sweeps back.
+/*
+ * House stage.
+ *
+ * HouseStage sets these on .house-stage. They're registered below, so the browser
+ * animates them itself and everything that uses them follows smoothly:
+ *   --light-0/1/2   living, kitchen, bedroom brightness (0–1)
+ *   --blinds        how far the blinds are open (0–1)
+ *   --solar         solar output as a share of SOLAR_MAX_KW (0–1)
+ *   --night         0 = daylight, 1 = deep night (darkens and cools the outdoors)
+ *   --stars, --sun-o, --moon-o                  visibility (0–1)
+ *   --sun-x/y, --moon-x/y                       position in SVG units
+ *   --sky-top/mid/horizon, --sun-color          colours
+ * and, from the pointer (rich motion only), --px / --py in -1…1.
  */
-const flight = (p: number) => {
-  const camera = easeInOut(clamp01((p - SLICE) / (1 - SLICE)));
-  return {
-    /** How far the section plane has swept across (0–1). */
-    wipe: easeSine(clamp01(p / SLICE)),
-    camera,
-    land: 1 - LAND_DIM * camera,
-  };
-};
-/** How much the landscape dims behind the cut-open house (0–1). */
-const LAND_DIM = 0.5;
 
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+@property--light - 0 { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--light - 1 { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--light - 2 { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--blinds { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--solar { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--night { syntax: '<number>'; inherits: true; initial - value: 0.8; }
+@property--stars { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--sun - o { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--moon - o { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--sun - x { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--sun - y { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--moon - x { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--moon - y { syntax: '<number>'; inherits: true; initial - value: 0; }
+@property--sky - top { syntax: '<color>'; inherits: true; initial - value: #0e1330; }
+@property--sky - mid { syntax: '<color>'; inherits: true; initial - value: #222a5c; }
+@property--sky - horizon { syntax: '<color>'; inherits: true; initial - value: #45336c; }
+@property--sun - color { syntax: '<color>'; inherits: true; initial - value: #ffd29a; }
+/* Per-element values (set on just the element that uses them, never inherited), so
+   changing them restyles one element rather than every shape inside it. */
+@property--px { syntax: '<number>'; inherits: false; initial - value: 0; }
+@property--py { syntax: '<number>'; inherits: false; initial - value: 0; }
+@property--k { syntax: '<number>'; inherits: false; initial - value: 1; }
+@property--vcx { syntax: '<number>'; inherits: false; initial - value: 0; }
+@property--vcy { syntax: '<number>'; inherits: false; initial - value: 0; }
+/* --fk inherits: the lock, outline and side-wall details inside the camera group read it. */
+@property--fk { syntax: '<number>'; inherits: true; initial - value: 1; }
 
-/** The exterior doesn't change during the flight, so it isn't redrawn each frame. */
-const House = memo(HouseView);
-/** Nor is the interior when the camera hasn't moved. */
-const Interior = memo(InteriorView);
 
-/** "living room 8%, kitchen dark, bedroom dark" */
-function describeLights(lights: readonly number[]) {
-  return LIGHT_ROOMS.map((room, i) => {
-    const name = room === 'Living' ? 'living room' : room.toLowerCase();
-    return lights[i] === 0 ? `${name} dark` : `${name} lights ${lights[i]}%`;
-  }).join(', ');
-}
-
-function describeBlinds(blinds: number) {
-  if (blinds === 0) return 'blinds closed';
-  if (blinds === 100) return 'blinds open';
-  return `blinds ${blinds}% open`;
-}
-
-/** What each scene adds inside, for the screen-reader description. */
-const INSIDE_PROPS: Record<string, string> = {
-  Sunrise: 'sun rising in the bedroom window',
-  Day: 'daylight through the glass',
-  Sunset: 'low sun across the living room',
-  Entertain: 'guests in the kitchen',
-  Cinema: 'screen down',
-  Night: 'moon outside',
-  Sleep: 'night-light on',
-  Away: 'sensors sweeping every room',
-};
-
-/** A sky body's position in SVG units: across the view, and up from the horizon (y = 0). */
-const skyPoint = (p: { x: number; y: number } | undefined, fallbackX: number) => ({
-  x: VIEW.x + (p?.x ?? fallbackX) * VIEW.w,
-  // With no sun (or moon), it sinks below the horizon instead of vanishing in place.
-  y: p ? -p.y * VIEW.h * 1.1 : VIEW.h * 0.15,
-});
-
-/** Sun or moon seen from inside: a point within one of the back-wall windows. */
-function windowPoint(inside: (typeof HOUSE_SCENES)[string]['inside'], body: 'sun' | 'moon') {
-  const living = WINDOWS[0].box;
-  if (!inside || inside.body !== body) {
-    // Set below the living-room horizon, out of sight.
-    return { x: living.x + living.w * 0.7, y: living.y + living.h * 1.2, o: 0 };
-  }
-  const w = (WINDOWS.find((win) => win.id === inside.window) ?? WINDOWS[0]).box;
-  return { x: w.x + inside.u * w.w, y: w.y + inside.v * w.h, o: 1 };
-}
-
-/**
- * The house stage: the house as the section's backdrop, outside or cut open
- * inside, with the live home state and the scene's look handed to it as CSS
- * custom properties.
- */
-export function HouseStage({ entered }: { entered: boolean }) {
-  const { scene, lights, blinds, armed, temp, volume, playing } = useHome();
-  // The visual scene lags behind the logical scene during the crossfade.
-  // sceneData and look are derived from visualScene so the CSS vars stay
-  // stable while fading out, and snap to the new values while invisible.
-  const stage = useRef<HTMLDivElement>(null);
-
-  // Flight progress toward `entered`, animated frame by frame. With reduced motion
-  // there's no flight: progress follows `entered` directly and CSS crossfades.
-  const [animated, setProgress] = useState(entered ? 1 : 0);
-  const progressRef = useRef(animated);
-  const still = reducedMotion();
-  const progress = still ? (entered ? 1 : 0) : animated;
-  useEffect(() => {
-    const target = entered ? 1 : 0;
-    if (reducedMotion()) {
-      progressRef.current = target;
-      return;
-    }
-    const from = progressRef.current;
-    if (from === target) return;
-    const duration = FLIGHT_MS * Math.abs(target - from);
-    const start = performance.now();
-    let frame = requestAnimationFrame(function step(now) {
-      const k = Math.min(1, (now - start) / duration);
-      progressRef.current = from + (target - from) * k;
-      setProgress(progressRef.current);
-      if (k < 1) frame = requestAnimationFrame(step);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [entered]);
-  const flying = progress > 0 && progress < 1;
-  const { wipe, camera: t, land } = flight(progress);
-  // Re-project the interior only when the camera has actually moved.
-  const section = useMemo(() => (flying ? sectionAt(t) : SECTION), [flying, t]);
-  const view = useMemo(() => (flying ? viewAt(t) : SECTION_VIEW), [flying, t]);
-
-  // The slice: the section plane's position across the view (0–1). Once inside it
-  // stays fully cut, so the building can't flash back as the flight lands. With
-  // reduced motion there's no sweep; the building crossfades instead.
-  const sliced = flying ? wipe : progress === 1 && !still ? 1 : 0;
-  // At rest exactly one house shows; mid-flight the building stays solid and the
-  // slice does the work. The landscape stays, dimmed while inside.
-  const exteriorOpacity = flying ? 1 : progress === 1 ? 0 : 1;
-  const interiorOpacity = progress > 0 ? 1 : 0;
-  const landOpacity = flying ? land : progress === 1 ? 1 - LAND_DIM : 1;
-
-  // Everything that changes frame by frame is written straight onto the element it
-  // affects, as a transform or an opacity, so the browser only recomposites cached
-  // layers: nothing is restyled or repainted during the flight.
-  //  - each layer's opacity;
-  //  - the slice: an outer wrapper clips and slides right while the inner one slides
-  //    back left by the same amount, so the building stays put and is cut away from
-  //    the left, purely with transforms;
-  //  - the glowing plane, an HTML line moved with a transform.
-  useLayoutEffect(() => {
-    const root = stage.current;
-    const land = root?.querySelector<SVGSVGElement>('.house--land');
-    const el = root?.querySelector<SVGSVGElement>('.house--building');
-    const inside = root?.querySelector<SVGSVGElement>('.interior');
-    const outer = root?.querySelector<HTMLElement>('.slice');
-    const inner = root?.querySelector<HTMLElement>('.slice-inner');
-    const line = root?.querySelector<HTMLElement>('.cutline');
-    if (!root || !land || !el || !inside || !outer || !inner || !line) return;
-    land.style.opacity = String(landOpacity);
-    inside.style.opacity = String(interiorOpacity);
-    el.style.opacity = String(exteriorOpacity);
-    // The view you're not in isn't painted at all at rest (opacity alone still paints
-    // it on every frame of a scene change). With reduced motion CSS delays the
-    // switch to the end of the crossfade (see House.css).
-    inside.style.visibility = interiorOpacity > 0 ? '' : 'hidden';
-    el.style.visibility = exteriorOpacity > 0 ? '' : 'hidden';
-    // The clip keeps everything right of the plane. It travels across everything in
-    // the layer (pool and garden lights included), so nothing pops in or out.
-    // It crosses the pool and terrace briskly, then spends most of its time crossing
-    // the walls, which is what the eye follows.
-    const from = BUILDING_SPAN.x0 - 2;
-    const to = Math.max(BUILDING_SPAN.x1, WALL_SPAN.x1) + 2;
-    const walls = WALL_SPAN.x0;
-    const x =
-      sliced < LEAD_IN
-        ? from + (sliced / LEAD_IN) * (walls - from)
-        : walls + ((sliced - LEAD_IN) / (1 - LEAD_IN)) * (to - walls);
-    // From SVG units to the stage's pixels (the landscape layer shares the building's
-    // framing and parallax, so its box maps both).
-    const sr = root.getBoundingClientRect();
-    const lr = land.getBoundingClientRect();
-    const scale = lr.width / VIEW.w;
-    const cut = sliced > 0 ? lr.left - sr.left + (x - VIEW.x) * scale : 0;
-    // At rest: no transform at all, so the wrappers don't become layers of their own.
-    outer.style.transform = flying ? `translate3d(${cut.toFixed(1)}px,0,0)` : '';
-    inner.style.transform = flying ? `translate3d(${(-cut).toFixed(1)}px,0,0)` : '';
-    // The glowing plane only shows over the walls: it fades in as it reaches them and
-    // out as it leaves, so it never hangs in empty space or switches off abruptly.
-    const ramp = 0.14 * (WALL_SPAN.x1 - WALL_SPAN.x0);
-    const over = Math.min((x - WALL_SPAN.x0) / ramp, (WALL_SPAN.x1 - x) / ramp);
-    const glow = flying ? Math.min(1, Math.max(0, over)) : 0;
-    line.style.opacity = (glow * glow * (3 - 2 * glow)).toFixed(3);
-    if (glow > 0) {
-      line.style.top = `${(lr.top - sr.top - lr.height * 0.1).toFixed(1)}px`;
-      line.style.height = `${(lr.height * 1.4).toFixed(1)}px`;
-      line.style.transform = `translate3d(${cut.toFixed(1)}px,0,0)`;
-    }
-  }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
-
-  // While a scene change morphs, hand-set values (lights, blinds) take the slow
-  // scene timing too, so the whole house changes together.
-  const [morphing, setMorphing] = useState(false);
-  const prevScene = useRef(scene);
-  const morphTimeout = useRef<number>(0);
-  const isSceneSwitch = prevScene.current !== scene;
-
-  if (isSceneSwitch) {
-    prevScene.current = scene;
-    if (!morphing) {
-      setMorphing(true);
-    }
-  }
-
-  useEffect(() => {
-    if (morphing) {
-      window.clearTimeout(morphTimeout.current);
-      morphTimeout.current = window.setTimeout(() => {
-        setMorphing(false);
-      }, MORPH_MS);
-    }
-    return () => window.clearTimeout(morphTimeout.current);
-  }, [morphing, scene]);
-
-  // Pointer parallax: sky and house drift apart a little. Writes straight to the
-  // element (no re-render); CSS transitions do the easing.
-  useEffect(() => {
-    const el = stage.current;
-    if (!el || !prefersRichMotion()) return;
-
-    let frame = 0;
-    let px = 0;
-    let py = 0;
-    // Written onto just the elements that move (the variables don't inherit), so a
-    // pointer move restyles a handful of elements, not every shape in the house.
-    const write = () => {
-      frame = 0;
-      for (const t of el.querySelectorAll<SVGElement>('.house, .interior, .h-sky-layer')) {
-        t.style.setProperty('--px', px.toFixed(3));
-        t.style.setProperty('--py', py.toFixed(3));
-      }
-    };
-    const target = el.parentElement ?? el;
-    const onMove = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      px = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
-      py = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
-      if (!frame) frame = requestAnimationFrame(write);
-    };
-    const onLeave = () => {
-      px = 0;
-      py = 0;
-      if (!frame) frame = requestAnimationFrame(write);
-    };
-
-    target.addEventListener('pointermove', onMove);
-    target.addEventListener('pointerleave', onLeave);
-    return () => {
-      target.removeEventListener('pointermove', onMove);
-      target.removeEventListener('pointerleave', onLeave);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  // Derive look from visualScene (the deferred scene), so CSS vars stay stable
-  // during the fade-out and snap to new values while the stage is invisible.
-  const sceneData = SCENES[scene];
-  const look = HOUSE_SCENES[sceneData.name];
-
-  const sun = skyPoint(look.sun, 0.85);
-  const moon = skyPoint(look.moon, 0.75);
-  const iSun = windowPoint(look.inside, 'sun');
-  const iMoon = windowPoint(look.inside, 'moon');
-  const cam = focusOn(look.focus);
-  const vars = {
-    '--light-0': lights[0] / 100,
-    '--light-1': lights[1] / 100,
-    '--light-2': lights[2] / 100,
-    '--blinds': blinds / 100,
-    '--solar': Math.min(1, sceneData.solar / SOLAR_MAX_KW),
-    '--vol': volume / 100,
-    '--night': look.night,
-    '--stars': look.stars,
-    '--sky-top': look.sky.top,
-    '--sky-mid': look.sky.mid,
-    '--sky-horizon': look.sky.horizon,
-    '--sun-color': look.sun?.color ?? '#ffb36b',
-    '--sun-o': look.sun ? 1 : 0,
-    '--sun-x': sun.x,
-    '--sun-y': sun.y,
-    '--moon-o': look.moon ? 1 : 0,
-    '--moon-x': moon.x,
-    '--moon-y': moon.y,
-    '--isun-x': iSun.x,
-    '--isun-y': iSun.y,
-    '--isun-o': iSun.o,
-    '--imoon-x': iMoon.x,
-    '--imoon-y': iMoon.y,
-    '--imoon-o': iMoon.o,
-    '--fx': cam.x,
-    '--fy': cam.y,
-    '--cs': cam.s,
-  } as CSSProperties;
-
-  const state = `${describeLights(lights)}, ${describeBlinds(blinds)}${armed ? ', alarm armed' : ''}`;
-  const outsideLabel = `Outside the house — ${sceneData.name}: ${state}.`;
-  const insideLabel = `Inside the house — ${sceneData.name}: ${INSIDE_PROPS[sceneData.name]}, ${state}.`;
-
-  const className = [
-    'house-stage',
-    `scene-${sceneData.name.toLowerCase()}`,
-    `focus-${look.focus}`,
-    entered && 'is-inside',
-    flying && 'is-flying',
-    armed && 'is-armed',
-    playing && volume > 0 && 'is-playing',
-    (morphing || isSceneSwitch) && 'is-morphing',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  return (
-    <div ref={stage} className={className} style={vars}>
-      {/* Three layers, bottom to top: the landscape, the cut-open interior, and the
-          exterior building, which melts away to reveal it. */}
-      <House layer="land" />
-      <div className="house-view" aria-hidden={!entered}>
-        <Interior
-          label={insideLabel}
-          temp={temp}
-          section={section}
-          view={view}
-          frame={flying ? t : 1}
-        />
-      </div>
-      <div className="slice">
-        <div className="slice-inner">
-          <div className="house-view" aria-hidden={entered}>
-            <House layer="building" label={outsideLabel} />
-          </div>
-        </div>
-      </div>
-      <div className="cutline" aria-hidden="true" />
-    </div>
+.house - stage {
+  --px: 0;
+  --py: 0;
+  --scene - t: 1.6s cubic - bezier(0.45, 0, 0.2, 1);
+  /* The camera inside pans on the scene's timing (instant with reduced motion). */
+  --cam - t: var(--scene - t);
+  /* Hand-set values (sliders) follow quickly; scene changes morph slowly. */
+  --hand - t: 0.45s ease - out;
+  /* How far the backdrop reaches into the sections above and below. */
+  --bleed: 22vh;
+  position: absolute;
+  inset: calc(-1 * var(--bleed)) 0;
+  /* Behind the neighbouring sections' text, above the page's ambient glow. */
+  z - index: -1;
+  overflow: hidden;
+  transition:
+  --night var(--scene - t),
+    --stars var(--scene - t),
+      --sun - o var(--scene - t),
+        --moon - o var(--scene - t),
+          --sun - x var(--scene - t),
+            --sun - y var(--scene - t),
+              --moon - x var(--scene - t),
+                --moon - y var(--scene - t),
+                  --sky - top var(--scene - t),
+                    --sky - mid var(--scene - t),
+                      --sky - horizon var(--scene - t),
+                        --sun - color var(--scene - t),
+                          --solar var(--scene - t),
+                            --light - 0 var(--hand - t),
+                              --light - 1 var(--hand - t),
+                                --light - 2 var(--hand - t),
+                                  --blinds var(--hand - t),
+                                    --vol var(--hand - t),
+                                      --isun - x var(--scene - t),
+                                        --isun - y var(--scene - t),
+                                          --isun - o var(--scene - t),
+                                            --imoon - x var(--scene - t),
+                                              --imoon - y var(--scene - t),
+                                                --imoon - o var(--scene - t),
+                                                  --fx var(--cam - t),
+                                                    --fy var(--cam - t),
+                                                      --cs var(--cam - t);
+  /* Long, eased fades at both ends, across the bleed: the sky dissolves into the
+     page's glow above, and the ground into the dark below. */
+  --fade: linear - gradient(
+    transparent 0 %,
+    rgba(0, 0, 0, 0.08) 7 %,
+    rgba(0, 0, 0, 0.3) 14 %,
+    rgba(0, 0, 0, 0.65) 21 %,
+    #000 30 %,
+    #000 66 %,
+    rgba(0, 0, 0, 0.7) 76 %,
+    rgba(0, 0, 0, 0.32) 86 %,
+    rgba(0, 0, 0, 0.08) 94 %,
+    transparent 100 %
   );
+  -webkit - mask - image: var(--fade);
+  mask - image: var(--fade);
+}
+.house - stage.is - morphing {
+  --hand - t: var(--scene - t);
+}
+
+/* Framing: the SVG is sized and placed by these; sky and ground run past its box. */
+/* Each view's wrapper only carries aria-hidden; the SVG inside is laid out by the stage. */
+.house - view {
+  display: contents;
+}
+
+/* Both views sit in the same frame: between the heading and the deck, toward the right. */
+.house - stage {
+  --house - w: min(72vw, 118vh);
+  --house - dx: 11vw;
+  --house - dy: -6vh;
+  /* The interior gets its own frame, clear of the heading, so camera moves stay inside it. */
+  --in -w: min(52vw, 96vh);
+  --in -dx: 20vw;
+  --in -dy: -8vh;
+  --in -h: auto;
+  --fly: cubic - bezier(0.65, 0, 0.35, 1);
+}
+.house,
+.interior {
+  position: absolute;
+  left: 50 %;
+  top: 50 %;
+  width: var(--house - w);
+  height: auto;
+  overflow: visible;
+  translate: calc(-50 % + var(--house - dx)) calc(-50 % + var(--house - dy));
+}
+
+/* ---------- Outside ⇄ inside ----------
+   HouseStage flies the camera (see flight() there): the exterior dissolves over the
+   cut-open house drawn from the very same viewpoint, then the camera orbits round
+   to face it. Here: each view's opacity, and the interior's frame, which morphs
+   from the exterior's framing (--k = 0) to its own (--k = 1) as the camera moves. */
+.house,
+.interior {
+  /* Both lean with the pointer by the same amount, so the dissolve lines up exactly. */
+  transform: translate(calc(var(--px) * -1.4 %), calc(var(--py) * -1 %));
+}
+.house {
+  transition: transform 1.4s cubic - bezier(0.2, 0.8, 0.2, 1);
+}
+/* Opacity only ever switches at rest: the flight itself decides what shows (slice,
+   camera), so no fade may linger after it lands. Reduced motion crossfades instead. */
+/* The building layer: twice the size, same centre (see House.tsx), and its own cached
+   compositor layer, so HouseStage can fade it (inline opacity) without repainting. */
+.house--building {
+  width: calc(var(--house - w) * 2);
+  /* Half the parallax percentage, since the element is twice as wide. */
+  transform: translate(calc(var(--px) * -0.7 %), calc(var(--py) * -0.5 %));
+}
+/* The slice (see HouseStage): two full-size wrappers sliding in opposite directions. */
+.slice,
+.slice - inner {
+  position: absolute;
+  inset: 0;
+}
+.slice {
+  overflow: hidden;
+}
+/* GPU layers only while flying, when the slice and fades are pure compositing. At
+   rest (and during a scene change, when every layer is being repainted anyway) they
+   stay ordinary layers, so the whole picture always updates together in one frame. */
+.is - flying.slice,
+.is - flying.slice - inner,
+.is - flying.house--land,
+.is - flying.house--building,
+.is - flying.interior {
+  will - change: transform, opacity;
+}
+.is - inside.house {
+  pointer - events: none;
+}
+.interior {
+  --k: 1;
+  width: calc(var(--house - w) + (var(--in -w) - var(--house - w)) * var(--k));
+  translate: calc(-50 % + var(--house - dx) + (var(--in -dx) - var(--house - dx)) * var(--k))
+  calc(-50 % + var(--house - dy) + (var(--in -dy) - var(--house - dy)) * var(--k));
+  opacity: 0;
+  pointer - events: none;
+  transition: transform 1.4s cubic - bezier(0.2, 0.8, 0.2, 1);
+}
+/* Frame by frame while flying: no easing on top of the camera's own. */
+@media(prefers - reduced - motion: reduce) {
+  .house--building,
+  .house--land,
+  .interior {
+    transition:
+      opacity 0.6s ease,
+      visibility 0.6s;
+  }
+}
+/* Sun and moon are placed for the settled view; keep them out of the flight. */
+.is - flying.i - sun,
+.is - flying.i - moon {
+  visibility: hidden;
+}
+.h - sky - layer {
+  transform: translate(calc(var(--px) * 12px), calc(var(--py) * 8px));
+  transition: transform 1.4s cubic - bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---------- Sky ---------- */
+
+.h - sky - top {
+  stop - color: var(--sky - top);
+}
+.h - sky - mid {
+  stop - color: var(--sky - mid);
+}
+.h - sky - horizon {
+  stop - color: var(--sky - horizon);
+}
+.h - sun - core {
+  stop - color: var(--sun - color);
+}
+.h - sun {
+  transform: translate(calc(var(--sun - x) * 1px), calc(var(--sun - y) * 1px));
+  opacity: var(--sun - o);
+}
+.h - moon {
+  transform: translate(calc(var(--moon - x) * 1px), calc(var(--moon - y) * 1px));
+  opacity: var(--moon - o);
+}
+.h - moon - shadow {
+  fill: var(--sky - top);
+}
+.h - stars {
+  fill: #fff;
+  opacity: var(--stars);
+}
+
+/* ---------- Materials ----------
+   Every outdoor surface carries its daylight colour in --f and is pulled toward
+   a cool night ink as --night rises. */
+
+.f {
+  fill: color - mix(in oklab, var(--f) calc(100 % - var(--night) * 74 %), #0a0e1c);
+}
+/* The building's surfaces get a hairline outline in their own colour, growing each
+   shape by half a pixel. It's invisible, but it closes the anti-aliased seams where
+   the cutaway beneath shares an edge with the exterior (at the start of stepping in). */
+.h - building.f {
+  stroke: color - mix(in oklab, var(--f) calc(100 % - var(--night) * 74 %), #0a0e1c);
+  stroke - width: 1.2px;
+  stroke - linejoin: round;
+}
+.h - building.h - solar > g > polygon {
+  stroke: #222c45;
+  stroke - width: 1.2px;
+  stroke - linejoin: round;
+}
+.tint - stop {
+  stop - color: color - mix(in oklab, var(--f) calc(100 % - var(--night) * 74 %), #0a0e1c);
+}
+.h - boards {
+  stroke: #2e1f14;
+  stroke - width: 1;
+  opacity: 0.45;
+}
+.h - joints {
+  stroke: #000;
+  stroke - width: 0.8;
+  opacity: 0.12;
+}
+.h - handle {
+  stroke: #b9b4ab;
+  stroke - width: 2;
+  stroke - linecap: round;
+}
+.h - mullions {
+  stroke: #17171a;
+  stroke - width: 2.5;
+}
+.h - frame {
+  fill: none;
+  stroke: #121214;
+  stroke - width: 3.5;
+  stroke - linejoin: round;
+}
+
+/* ---------- Rooms ---------- */
+
+.h - room - 0 {
+  --l: var(--light - 0);
+}
+.h - room - 1 {
+  --l: var(--light - 1);
+}
+.h - room - 2 {
+  --l: var(--light - 2);
+}
+.h - lamp {
+  opacity: min(1, calc(var(--l) * 1.4));
+}
+/* The room goes dark unless a lamp or daylight lights it. */
+.h - dark {
+  fill: #07080c;
+  opacity: calc(0.93 - min(0.93, max(var(--l) * 1.25, (1 - var(--night)) * 0.72)));
+}
+.h - bulb {
+  opacity: calc(0.15 + min(0.85, var(--l) * 3));
+}
+/* Glass reflects the sky; more so by day, when the room is darker than outside. */
+.h - reflect {
+  opacity: calc(0.3 + (1 - var(--night)) * 0.4);
+}
+.h - blind {
+  transform - box: fill - box;
+  transform - origin: 50 % 0;
+  transform: scaleY(calc(1 - var(--blinds)));
+}
+
+/* Light from the rooms falling on the terrace, the pool and the night air. */
+.h - spill {
+  opacity: calc(min(1, var(--l) * 1.4) * (0.25 + var(--night) * 0.75));
+}
+.h - bloom ellipse {
+  opacity: calc(var(--l) * var(--night) * 0.55);
+}
+.h - mirror {
+  opacity: calc(var(--l) * 0.55);
+}
+.h - water - sky {
+  fill: var(--sky - horizon);
+  opacity: 0.4;
+}
+.h - water - body {
+  fill: #0a0e1c;
+  opacity: 0.35;
+}
+.h - pool - light {
+  opacity: calc(var(--night) * 0.75);
+}
+
+/* ---------- Garden lighting ---------- */
+
+.h - bollard,
+.h - wash {
+  opacity: calc(max(0, var(--night) - 0.3) * 1.4);
+}
+
+/* ---------- Solar ---------- */
+
+.h - cells {
+  stroke: #5d74a6;
+  stroke - width: 0.7;
+  opacity: 0.45;
+}
+.h - solar - sheen {
+  fill: #8fb0ff;
+  opacity: calc(var(--solar) * 0.3);
+}
+.h - shimmer {
+  opacity: min(1, calc(var(--solar) * 1.6));
+}
+.h - shimmer - band {
+  transform - box: fill - box;
+  animation: shimmer 4.5s cubic - bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(480 %);
+  }
+}
+.h - energy {
+  stroke: var(--c3);
+  stroke - width: 2;
+  stroke - dasharray: 5 8;
+  opacity: min(0.9, calc(var(--solar) * 2));
+  animation: energy 1.2s linear infinite;
+}
+@keyframes energy {
+  to {
+    stroke - dashoffset: -13;
+  }
+}
+
+/* ---------- Security ---------- */
+
+.h - led {
+  fill: #3e8f5c;
+  opacity: 0.7;
+  transition:
+    fill 0.6s,
+    opacity 0.6s;
+}
+.is - armed.h - led {
+  fill: #ff4b4b;
+  opacity: 1;
+}
+.h - sweep {
+  fill: none;
+  stroke: #ff4b4b;
+  stroke - width: 2;
+  stroke - linecap: round;
+  stroke - dasharray: 10 90;
+  opacity: 0;
+  transition: opacity 0.8s;
+  animation: sweep 5s linear infinite;
+}
+.is - armed.h - sweep {
+  opacity: 0.9;
+}
+@keyframes sweep {
+  to {
+    stroke - dashoffset: -100;
+  }
+}
+
+/* ---------- Responsive ---------- */
+
+@media(max - width: 760px) {
+  .house - stage {
+    --house - w: 136vw;
+    --house - dx: 4vw;
+    --house - dy: -3vh;
+    /* Wider than the screen: the screen edge crops it, cleanly. */
+    --in -w: 128vw;
+    --in -dx: 0px;
+    --in -dy: 4vh;
+  }
+
+}
+
+/* Reduced motion: no fly-through or parallax, just a crossfade. */
+@media(prefers - reduced - motion: reduce) {
+  .house,
+  .h - sky - layer {
+    transform: none;
+  }
+  .house - stage {
+    --cam - t: 0s;
+  }
 }
