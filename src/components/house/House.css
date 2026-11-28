@@ -165,25 +165,6 @@
 .slice {
   overflow: hidden;
 }
-/* The section plane's line of light, moved and faded by HouseStage. */
-.cutline {
-  position: absolute;
-  left: -1px;
-  top: 0;
-  width: 2px;
-  opacity: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
-  background: linear-gradient(transparent, #fff 15%, #fff 85%, transparent);
-}
-.cutline::before {
-  content: '';
-  position: absolute;
-  inset: 0 -26px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c3) 55%, transparent), transparent);
-  -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
-  mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
-}
 /* GPU layers only while flying, when the slice and fades are pure compositing. At
    rest (and during a scene change, when every layer is being repainted anyway) they
    stay ordinary layers, so the whole picture always updates together in one frame. */
