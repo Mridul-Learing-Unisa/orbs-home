@@ -81,6 +81,7 @@
     --imoon-x var(--scene-t),
     --imoon-y var(--scene-t),
     --imoon-o var(--scene-t),
+    --beam-color var(--scene-t),
     --fx var(--cam-t),
     --fy var(--cam-t),
     --cs var(--cam-t);
@@ -172,7 +173,12 @@
 .is-flying .slice-inner,
 .is-flying .house--land,
 .is-flying .house--building,
-.is-flying .interior {
+.is-flying .interior,
+.is-morphing .slice,
+.is-morphing .slice-inner,
+.is-morphing .house--land,
+.is-morphing .house--building,
+.is-morphing .interior {
   will-change: transform, opacity;
 }
 .is-inside .house {

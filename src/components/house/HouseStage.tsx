@@ -197,16 +197,26 @@ export function HouseStage({ entered }: { entered: boolean }) {
   // While a scene change morphs, hand-set values (lights, blinds) take the slow
   // scene timing too, so the whole house changes together.
   const [morphing, setMorphing] = useState(false);
-  const firstScene = useRef(true);
-  useEffect(() => {
-    if (firstScene.current) {
-      firstScene.current = false;
-      return;
+  const prevScene = useRef(scene);
+  const morphTimeout = useRef<number>(0);
+  const isSceneSwitch = prevScene.current !== scene;
+
+  if (isSceneSwitch) {
+    prevScene.current = scene;
+    if (!morphing) {
+      setMorphing(true);
     }
-    setMorphing(true);
-    const t = window.setTimeout(() => setMorphing(false), MORPH_MS);
-    return () => window.clearTimeout(t);
-  }, [scene]);
+  }
+
+  useEffect(() => {
+    if (morphing) {
+      window.clearTimeout(morphTimeout.current);
+      morphTimeout.current = window.setTimeout(() => {
+        setMorphing(false);
+      }, MORPH_MS);
+    }
+    return () => window.clearTimeout(morphTimeout.current);
+  }, [morphing, scene]);
 
   // Pointer parallax: sky and house drift apart a little. Writes straight to the
   // element (no re-render); CSS transitions do the easing.
@@ -250,8 +260,27 @@ export function HouseStage({ entered }: { entered: boolean }) {
 
   const sun = skyPoint(look.sun, 0.85);
   const moon = skyPoint(look.moon, 0.75);
-  const iSun = windowPoint(look.inside, 'sun');
-  const iMoon = windowPoint(look.inside, 'moon');
+  const rawISun = windowPoint(look.inside, 'sun');
+  const rawIMoon = windowPoint(look.inside, 'moon');
+
+  const prevISun = useRef({ x: rawISun.x, y: rawISun.y });
+  const prevIMoon = useRef({ x: rawIMoon.x, y: rawIMoon.y });
+
+  if (look.inside?.body === 'sun') {
+    prevISun.current = { x: rawISun.x, y: rawISun.y };
+  }
+  if (look.inside?.body === 'moon') {
+    prevIMoon.current = { x: rawIMoon.x, y: rawIMoon.y };
+  }
+
+  const iSun =
+    look.inside?.body === 'sun'
+      ? rawISun
+      : { x: prevISun.current.x, y: prevISun.current.y, o: 0 };
+  const iMoon =
+    look.inside?.body === 'moon'
+      ? rawIMoon
+      : { x: prevIMoon.current.x, y: prevIMoon.current.y, o: 0 };
   const cam = focusOn(look.focus);
   const vars = {
     '--light-0': lights[0] / 100,
@@ -278,6 +307,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
     '--imoon-x': iMoon.x,
     '--imoon-y': iMoon.y,
     '--imoon-o': iMoon.o,
+    '--beam-color': look.focus === 'wide' || sceneData.name === 'Day' ? '#fff8e8' : '#ffb36b',
     '--fx': cam.x,
     '--fy': cam.y,
     '--cs': cam.s,
@@ -295,7 +325,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
     flying && 'is-flying',
     armed && 'is-armed',
     playing && volume > 0 && 'is-playing',
-    morphing && 'is-morphing',
+    (morphing || isSceneSwitch) && 'is-morphing',
   ]
     .filter(Boolean)
     .join(' ');
