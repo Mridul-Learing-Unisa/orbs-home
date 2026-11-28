@@ -159,10 +159,6 @@ const Defs = memo(function Defs() {
         <stop offset="0.3" className="h-sun-core" stopOpacity="0.45" />
         <stop offset="1" className="h-sun-core" stopOpacity="0" />
       </radialGradient>
-      <linearGradient id="i-beam" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="var(--beam-color, #ffb36b)" stopOpacity="0.75" />
-        <stop offset="1" stopColor="var(--beam-color, #ffb36b)" stopOpacity="0" />
-      </linearGradient>
       <linearGradient id="i-beam-warm" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stopColor="#ffb36b" stopOpacity="0.75" />
         <stop offset="1" stopColor="#ffb36b" stopOpacity="0" />

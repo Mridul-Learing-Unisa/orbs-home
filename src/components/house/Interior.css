@@ -17,7 +17,6 @@
 @property --fy { syntax: '<number>'; inherits: true; initial-value: 0; }
 @property --cs { syntax: '<number>'; inherits: true; initial-value: 1; }
 @property --vol { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --beam-color { syntax: '<color>'; inherits: true; initial-value: #ffb36b; }
 
 /* ---------- Camera ----------
    Centre the target point in the view and zoom about it. */
@@ -233,7 +232,6 @@
   transform-box: fill-box;
   transform-origin: 50% 0;
   transform: scaleY(0);
-  will-change: transform;
   transition: transform 1.3s cubic-bezier(0.6, 0, 0.2, 1);
 }
 .scene-cinema .i-screen {
@@ -265,7 +263,7 @@
 /* Low sun through the glass, softened by however far the blinds are open. */
 .i-sunbeam {
   --beam: 0;
-  fill: url(#i-beam);
+  fill: url(#i-beam-warm);
   opacity: calc(var(--beam) * (0.15 + var(--blinds) * 0.85));
   transition: opacity 1.6s;
 }
@@ -276,6 +274,7 @@
 .scene-day .i-sunbeam--living,
 .scene-day .i-sunbeam--kitchen {
   --beam: 0.7;
+  fill: url(#i-beam-cool);
 }
 
 /* Entertain: guests arrive and glasses appear on the island. */

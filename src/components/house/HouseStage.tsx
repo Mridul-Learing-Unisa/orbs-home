@@ -208,34 +208,29 @@ export function HouseStage({ entered }: { entered: boolean }) {
     }
   }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
 
-  // Scene crossfade: instead of transitioning 28+ CSS custom properties (which
-  // forces per-frame style recalc on every SVG element), we do a pure-GPU opacity
-  // fade.  Fade out (old scene) → snap all CSS vars while invisible → fade in
-  // (new scene).  Total ≈ 700 ms, every frame is a single compositor op.
-  const [visualScene, setVisualScene] = useState(scene);
-  const [crossfading, setCrossfading] = useState(false);
-  const isFirstScene = useRef(true);
+  // While a scene change morphs, hand-set values (lights, blinds) take the slow
+  // scene timing too, so the whole house changes together.
+  const [morphing, setMorphing] = useState(false);
+  const prevScene = useRef(scene);
+  const morphTimeout = useRef<number>(0);
+  const isSceneSwitch = prevScene.current !== scene;
+
+  if (isSceneSwitch) {
+    prevScene.current = scene;
+    if (!morphing) {
+      setMorphing(true);
+    }
+  }
 
   useEffect(() => {
-    if (isFirstScene.current) {
-      isFirstScene.current = false;
-      setVisualScene(scene);
-      return;
+    if (morphing) {
+      window.clearTimeout(morphTimeout.current);
+      morphTimeout.current = window.setTimeout(() => {
+        setMorphing(false);
+      }, MORPH_MS);
     }
-    if (scene === visualScene) return;
-    // Reduced motion: skip the fade, just snap.
-    if (reducedMotion()) {
-      setVisualScene(scene);
-      return;
-    }
-    setCrossfading(true); // triggers opacity: 0 via CSS
-    const id = window.setTimeout(() => {
-      setVisualScene(scene); // apply new scene vars while invisible
-      // A rAF ensures the browser paints the new vars before fading in.
-      requestAnimationFrame(() => setCrossfading(false));
-    }, CROSSFADE_HALF_MS);
-    return () => window.clearTimeout(id);
-  }, [scene, visualScene]);
+    return () => window.clearTimeout(morphTimeout.current);
+  }, [morphing, scene]);
 
   // Pointer parallax: sky and house drift apart a little. Writes straight to the
   // element (no re-render); CSS transitions do the easing.
@@ -329,7 +324,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
     flying && 'is-flying',
     armed && 'is-armed',
     playing && volume > 0 && 'is-playing',
-    crossfading && 'is-crossfading',
+    (morphing || isSceneSwitch) && 'is-morphing',
   ]
     .filter(Boolean)
     .join(' ');
