@@ -311,13 +311,20 @@ export const TREELINE = (() => {
 })();
 
 
-/** Horizontal extent of everything in the building layer, so the reveal crosses
- *  just the house (not empty margins) and spends its whole time doing visible work. */
+/** Horizontal extent of everything in the building layer (house, terrace, pool,
+ *  garden lights): the slice travels across all of it, so nothing pops. */
 export const BUILDING_SPAN = (() => {
   const xs = [
     ...FACES.flatMap((f) => f.points.split(' ').map((p) => Number(p.split(',')[0]))),
     ...POOL.coping.split(' ').map((p) => Number(p.split(',')[0])),
     ...BOLLARDS.flatMap((b) => [b.head[0] - b.scale, b.head[0] + b.scale]),
   ];
+  return { x0: Math.min(...xs), x1: Math.max(...xs) };
+})();
+
+/** Horizontal extent of the walls and roofs: the glowing plane only shows over these. */
+export const WALL_SPAN = (() => {
+  const walls = /^(living|kitchen|upper|livingRoof|kitchenRoof|upperRoof|blade)-/;
+  const xs = FACES.filter((f) => walls.test(f.id)).flatMap((f) => f.points.split(' ').map((p) => Number(p.split(',')[0])));
   return { x0: Math.min(...xs), x1: Math.max(...xs) };
 })();

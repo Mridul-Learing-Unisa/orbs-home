@@ -31,6 +31,7 @@
 @property --sky-horizon { syntax: '<color>'; inherits: true; initial-value: #45336c; }
 @property --sun-color { syntax: '<color>'; inherits: true; initial-value: #ffd29a; }
 
+
 .house-stage {
   --px: 0;
   --py: 0;
@@ -139,8 +140,19 @@
 }
 /* Opacity only ever switches at rest: the flight itself decides what shows (slice,
    camera), so no fade may linger after it lands. Reduced motion crossfades instead. */
-.h-building {
-  opacity: var(--ext-o, 1);
+/* The building layer: twice the size, same centre (see House.tsx), and its own cached
+   compositor layer, so HouseStage can fade it (inline opacity) without repainting. */
+.house--building {
+  width: calc(var(--house-w) * 2);
+  /* Half the parallax percentage, since the element is twice as wide. */
+  transform: translate(calc(var(--px) * -0.7%), calc(var(--py) * -0.5%));
+  will-change: transform, opacity;
+}
+/* The glowing plane, placed and faded by HouseStage (--cut-x in SVG units, --cut-o). */
+.h-cutline {
+  pointer-events: none;
+  transform: translateX(calc(var(--cut-x, 0) * 1px));
+  opacity: var(--cut-o, 0);
 }
 .h-land {
   opacity: var(--land-o, 1);
@@ -159,7 +171,7 @@
 }
 /* Frame by frame while flying: no easing on top of the camera's own. */
 @media (prefers-reduced-motion: reduce) {
-  .h-building,
+  .house--building,
   .h-land,
   .interior {
     transition: opacity 0.6s ease;
@@ -211,6 +223,19 @@
 
 .f {
   fill: color-mix(in oklab, var(--f) calc(100% - var(--night) * 74%), #0a0e1c);
+}
+/* The building's surfaces get a hairline outline in their own colour, growing each
+   shape by half a pixel. It's invisible, but it closes the anti-aliased seams where
+   the cutaway beneath shares an edge with the exterior (at the start of stepping in). */
+.h-building .f {
+  stroke: color-mix(in oklab, var(--f) calc(100% - var(--night) * 74%), #0a0e1c);
+  stroke-width: 1.2px;
+  stroke-linejoin: round;
+}
+.h-building .h-solar > g > polygon {
+  stroke: #222c45;
+  stroke-width: 1.2px;
+  stroke-linejoin: round;
 }
 .tint-stop {
   stop-color: color-mix(in oklab, var(--f) calc(100% - var(--night) * 74%), #0a0e1c);

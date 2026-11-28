@@ -114,7 +114,15 @@ function Furniture({ room }: { room: InteriorRoom }) {
       {room.glowing.map((f) => (
         <polygon key={f.id} className="i-bulb" points={f.points} fill={f.fill} />
       ))}
-      <circle className="i-lamp" cx={room.lamp[0]} cy={room.lamp[1]} r={room.lampReach} fill="url(#i-lamp)" />
+      {/* Kept to its room, so the glow never spills past the walls into the sky. */}
+      <circle
+        className="i-lamp"
+        cx={room.lamp[0]}
+        cy={room.lamp[1]}
+        r={room.lampReach}
+        fill="url(#i-lamp)"
+        clipPath={`url(#i-clip-room-${room.light})`}
+      />
     </>
   );
 }
@@ -247,7 +255,7 @@ export function Interior({
           <polygon className="i-sunbeam i-sunbeam--living" points={S.beams.living} />
           <Furniture room={living} />
           {S.speakers.map((sp, i) => (
-            <g key={i}>
+            <g key={i} clipPath={`url(#i-clip-room-${living.light})`}>
               {sp.cones.map((c, k) => (
                 <circle
                   key={k}
@@ -299,7 +307,14 @@ export function Interior({
         <Room room={bedroom}>
           <polygon className="i-sunbeam i-sunbeam--bedroom" points={S.beams.bedroom} />
           <Furniture room={bedroom} />
-          <circle className="i-nightlight" cx={S.nightLight.x} cy={S.nightLight.y} r={S.nightLight.s * 0.9} fill="url(#i-glow)" />
+          <circle
+            className="i-nightlight"
+            cx={S.nightLight.x}
+            cy={S.nightLight.y}
+            r={S.nightLight.s * 0.9}
+            fill="url(#i-glow)"
+            clipPath={`url(#i-clip-room-${bedroom.light})`}
+          />
         </Room>
 
         {/* Away: motion sensors sweep every room. */}
@@ -347,7 +362,7 @@ export function Interior({
         {S.poche.map((p) => (
           <polygon key={p} className="i-poche" points={p} />
         ))}
-        <polyline className="h-sweep" points={S.outline} pathLength="100" />
+        <polyline className="h-sweep i-outline" points={S.outline} pathLength="100" />
 
         {/* Front-door lock: closes and turns red when the house is armed. */}
         <g className="i-lock" transform={`translate(${S.lock.x} ${S.lock.y}) scale(${S.lock.s})`}>

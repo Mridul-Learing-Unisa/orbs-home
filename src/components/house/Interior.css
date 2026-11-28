@@ -184,6 +184,17 @@
 
 /* ---------- Power and security ---------- */
 
+/* The lock and the security outline sit outside the building's silhouette, so at
+   the start of stepping in (and the end of stepping out), when the cutaway lies
+   exactly under the exterior, nothing would cover them. They follow the camera
+   instead (--fk: 0 at the exterior's viewpoint, 1 settled inside). */
+.i-lock {
+  opacity: var(--fk, 1);
+}
+.is-armed .i-outline {
+  opacity: calc(0.9 * var(--fk, 1));
+}
+
 .i-battery-level {
   fill: var(--c3);
   opacity: calc(0.25 + var(--solar) * 0.75);

@@ -138,14 +138,21 @@ const ROOM_MODELS: RoomModel[] = [
   },
 ];
 
-/** Walls and slabs whose outer faces show when seen from an angle. Front faces are the cut. */
+/**
+ * Walls and slabs whose outer faces show when seen from an angle. Front faces are the
+ * cut. Each is pulled in by a few centimetres from the exterior's matching volume, so
+ * at the start of stepping inside (when the cutaway lies exactly under the exterior)
+ * nothing of it can peek past the exterior's outline, not even an anti-aliased edge.
+ */
 const CUT_FILL = '#121215';
+const IN = 0.04;
 const STRUCTURE: Box[] = [
-  { id: 'kwall', min: [16.7, 0.25, -9], max: [17, 3.6, CUT], mat: mat(CUT_FILL, '#aeaaa3', '#c9c6bf') },
-  { id: 'uwall', min: [11.2, 3.95, -8], max: [11.5, 7, CUT], mat: mat(CUT_FILL, '#523624', '#8a6446') },
-  { id: 'kroof', min: [11.5, 3.6, -9.4], max: [17.5, 3.95, CUT], mat: mat(CUT_FILL, '#c9c6bf', '#e7e5e0') },
-  { id: 'roof', min: [1.3, 7, -8.2], max: [11.7, 7.25, CUT], mat: mat(CUT_FILL, '#c9c6bf', '#e7e5e0') },
-  { id: 'base', min: [-0.6, -0.45, -9.4], max: [17.5, 0.25, CUT], mat: mat(CUT_FILL, '#8f8b84', '#8f8b84') },
+  { id: 'kwall', min: [16.7, 0.25, -9 + IN], max: [17 - IN, 3.6, CUT], mat: mat(CUT_FILL, '#aeaaa3', '#c9c6bf') },
+  { id: 'uwall', min: [11.2, 3.95, -8 + IN], max: [11.5 - IN, 7 - IN, CUT], mat: mat(CUT_FILL, '#523624', '#8a6446') },
+  { id: 'kroof', min: [11.5, 3.6 + IN, -9.4 + IN], max: [17.5 - IN, 3.95 - IN, CUT], mat: mat(CUT_FILL, '#c9c6bf', '#e7e5e0') },
+  { id: 'roof', min: [1.3 + IN, 7 + IN, -8.2 + IN], max: [11.7 - IN, 7.25 - IN, CUT], mat: mat(CUT_FILL, '#c9c6bf', '#e7e5e0') },
+  // Only its cut face is drawn: the exterior has no slab below ground to hide its sides.
+  { id: 'base', min: [-0.6, -0.45, -9.4], max: [17, 0.25, CUT], mat: mat(CUT_FILL, '#8f8b84', '#8f8b84') },
 ];
 
 /** Sections through walls and slabs on the cut plane: [x0, y0, x1, y1]. */
@@ -259,7 +266,7 @@ export function buildSection(cam: Camera) {
     rooms,
     windows: Object.values(rooms).flatMap((r) => r.windows),
     /** Outer faces of cut walls and slabs (their cut faces are drawn as poché). */
-    structure: solidFaces(STRUCTURE).filter((f) => f.id !== 'base-top'),
+    structure: solidFaces(STRUCTURE).filter((f) => !f.id.startsWith('base-') || f.id === 'base-front'),
     poche,
     outline: pts(OUTLINE_XY.map(([x, y]) => [x, y, CUT] as V3)),
     solar: [-1.6, -3.9, -6.2].flatMap((zf) =>

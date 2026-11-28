@@ -4,7 +4,7 @@ import { HOUSE_SCENES } from '../../data/houseScenes';
 import { LIGHT_ROOMS, SCENES, SOLAR_MAX_KW } from '../../data/scenes';
 import { prefersRichMotion } from '../../hooks/motion';
 import { useHome } from '../../state/useHome';
-import { BUILDING_SPAN, VIEW } from './geometry';
+import { BUILDING_SPAN, VIEW, WALL_SPAN } from './geometry';
 import { House as HouseView } from './House';
 import { Interior as InteriorView } from './Interior';
 import { focusOn, SECTION, sectionAt, VIEW as SECTION_VIEW, viewAt, WINDOWS } from './section';
@@ -15,33 +15,31 @@ import './Interior.css';
 const MORPH_MS = 1700;
 
 /** Stepping in or out: one continuous move, in two phases. */
-const FLIGHT_MS = 2600;
-/** Share of the move spent revealing the interior before the camera sets off. */
-const DISSOLVE = 0.38;
-/** Width of the reveal's soft edge, as a share of the house. Wide, so it melts, not cuts. */
-const FEATHER = 0.3;
-/** Gentle ease for the reveal: close to constant speed, so the edge crosses the house
- *  evenly instead of rushing through the middle (which reads as a flash). */
-const easeSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
+const FLIGHT_MS = 2800;
+/** Share of the move spent slicing the building open before the camera sets off. */
+const SLICE = 0.45;
+/** Share of the slice spent crossing the pool and terrace before it reaches the walls. */
+const LEAD_IN = 0.2;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+/** Gentle ease for the slice: close to constant speed, so the plane glides across the
+ *  house instead of racing through the middle of it. */
+const easeSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 
 /**
- * The flight, from one progress value p (0 = outside, 1 = inside), in two phases
- * that never overlap:
- *  1. a soft-edged reveal travels across the building, melting the facade away to
- *     show the cut-open house beneath at exactly the same angle (the section is drawn
- *     from the exterior camera). Only the feathered band is ever part-transparent,
- *     never the whole house, so there's no double image;
- *  2. then the camera orbits round to face the section square-on, reframing as it
- *     goes, while the landscape behind dims.
- * Stepping out plays it backwards: the camera returns, then the building reappears.
+ * The flight, from one progress value p (0 = outside, 1 = inside), in two phases:
+ *  1. a glowing section plane sweeps across the building, slicing the facade away
+ *     to reveal the cut-open house beneath at exactly the same angle (the section is
+ *     drawn from the exterior camera);
+ *  2. then the camera orbits round to face it square-on, while the landscape dims.
+ * Stepping out plays it backwards: the camera returns, then the plane rebuilds the
+ * facade as it sweeps back.
  */
 const flight = (p: number) => {
-  const camera = easeInOut(clamp01((p - DISSOLVE) / (1 - DISSOLVE)));
+  const camera = easeInOut(clamp01((p - SLICE) / (1 - SLICE)));
   return {
-    /** How far the reveal has travelled across the house (0–1). */
-    wipe: easeSine(clamp01(p / DISSOLVE)),
+    /** How far the section plane has swept across (0–1). */
+    wipe: easeSine(clamp01(p / SLICE)),
     camera,
     land: 1 - LAND_DIM * camera,
   };
@@ -53,7 +51,7 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 /** The exterior doesn't change during the flight, so it isn't redrawn each frame. */
 const House = memo(HouseView);
-/** Nor is the interior while the camera is still (the whole reveal phase). */
+/** Nor is the interior when the camera hasn't moved. */
 const Interior = memo(InteriorView);
 
 /** "living room 8%, kitchen dark, bedroom dark" */
@@ -141,25 +139,38 @@ export function HouseStage({ entered }: { entered: boolean }) {
   const section = useMemo(() => (flying ? sectionAt(t) : SECTION), [flying, t]);
   const view = useMemo(() => (flying ? viewAt(t) : SECTION_VIEW), [flying, t]);
 
-  // Slide the reveal's soft edge (a mask gradient inside the memoised exterior) across
-  // the house. Its feathered band starts fully off the left of the view and ends fully
-  // off the right, so the building neither pops at the start nor lingers at the end.
-  // Once inside it stays fully revealed, so the building can't flash back as the
-  // flight ends. (With reduced motion there's no sweep; the building crossfades.)
-  const revealed = flying ? wipe : progress === 1 && !still ? 1 : 0;
+  // The slice: the section plane's position across the view (0–1). Once inside it
+  // stays fully cut, so the building can't flash back as the flight lands. With
+  // reduced motion there's no sweep; the building crossfades instead.
+  const sliced = flying ? wipe : progress === 1 && !still ? 1 : 0;
+  // At rest exactly one house shows; mid-flight the building stays solid and the
+  // slice does the work.
+  const exteriorOpacity = flying ? 1 : progress === 1 ? 0 : 1;
   useLayoutEffect(() => {
-    const edge = stage.current?.querySelector('#h-reveal-edge');
-    if (!edge) return;
-    // The soft band starts just left of the house and finishes just past it.
-    const span = BUILDING_SPAN.x1 - BUILDING_SPAN.x0;
-    const band = FEATHER * span;
-    const from = BUILDING_SPAN.x0 - band;
-    const to = BUILDING_SPAN.x1 + 1;
-    const x1 = revealed > 0 ? from + revealed * (to - from) : VIEW.x - VIEW.w;
-    const x2 = revealed > 0 ? x1 + band : VIEW.x - VIEW.w * 0.99;
-    edge.setAttribute('x1', x1.toFixed(1));
-    edge.setAttribute('x2', x2.toFixed(1));
-  }, [revealed]);
+    const el = stage.current?.querySelector<SVGSVGElement>('.house--building');
+    const rect = stage.current?.querySelector('#h-slice-rect');
+    if (!el || !rect) return;
+    el.style.opacity = String(exteriorOpacity);
+    // The clip keeps everything right of the plane. It travels across everything in
+    // the layer (pool and garden lights included), so nothing pops in or out.
+    // It crosses the pool and terrace briskly, then spends most of its time crossing
+    // the walls, which is what the eye follows.
+    const from = BUILDING_SPAN.x0 - 2;
+    const to = Math.max(BUILDING_SPAN.x1, WALL_SPAN.x1) + 2;
+    const walls = WALL_SPAN.x0;
+    const x =
+      sliced < LEAD_IN
+        ? from + (sliced / LEAD_IN) * (walls - from)
+        : walls + ((sliced - LEAD_IN) / (1 - LEAD_IN)) * (to - walls);
+    rect.setAttribute('x', (sliced > 0 ? x : VIEW.x - VIEW.w * 2).toFixed(1));
+    // The glowing plane only shows over the walls: it fades in as it reaches them and
+    // out as it leaves, so it never hangs in empty space or switches off abruptly.
+    const ramp = 0.14 * (WALL_SPAN.x1 - WALL_SPAN.x0);
+    const inside = Math.min((x - WALL_SPAN.x0) / ramp, (WALL_SPAN.x1 - x) / ramp);
+    const glow = flying ? Math.min(1, Math.max(0, inside)) : 0;
+    el.style.setProperty('--cut-x', x.toFixed(1));
+    el.style.setProperty('--cut-o', (glow * glow * (3 - 2 * glow)).toFixed(3));
+  }, [exteriorOpacity, sliced, flying, wipe]);
 
   // While a scene change morphs, hand-set values (lights, blinds) take the slow
   // scene timing too, so the whole house changes together.
@@ -244,10 +255,8 @@ export function HouseStage({ entered }: { entered: boolean }) {
     '--fx': cam.x,
     '--fy': cam.y,
     '--cs': cam.s,
-    // At rest exactly one house shows. Mid-flight the building stays solid and the
-    // soft reveal melts it away over the cutaway beneath. The landscape stays,
-    // dimmed while inside. (With reduced motion there's no sweep; CSS crossfades.)
-    '--ext-o': flying ? 1 : progress === 1 ? 0 : 1,
+    // The landscape stays, dimmed while inside. (The exterior's own fade is written
+    // onto its layer above; with reduced motion CSS crossfades both.)
     '--land-o': flying ? land : progress === 1 ? 1 - LAND_DIM : 1,
     '--int-o': progress > 0 ? 1 : 0,
   } as CSSProperties;

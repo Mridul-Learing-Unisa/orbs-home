@@ -180,18 +180,23 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
       <svg {...frame} aria-hidden="true">
 
         <defs>
-          {/* The reveal: a soft-edged mask that melts the building away from left to
-              right. HouseStage slides the gradient's edge (x1/x2) across the view; left of
-              it is hidden, right of it shown, with a wide feathered band between. At
-              rest the edge sits off to the left, so nothing is hidden. */}
-          <linearGradient id="h-reveal-edge" gradientUnits="userSpaceOnUse" x1={VIEW.x - VIEW.w} y1="0" x2={VIEW.x - VIEW.w * 0.99} y2="0">
-            <stop offset="0" stopColor="#000" />
-            <stop offset="0.5" stopColor="#7a7a7a" />
-            <stop offset="1" stopColor="#fff" />
+          {/* The slice: only what's right of the section plane survives. HouseStage moves
+              this rect's x as the plane sweeps; at rest it hides nothing. */}
+          <clipPath id="h-slice" clipPathUnits="userSpaceOnUse">
+            <rect id="h-slice-rect" x={VIEW.x - VIEW.w * 2} y={VIEW.y - VIEW.h * 2} width={VIEW.w * 5} height={VIEW.h * 5} />
+          </clipPath>
+          {/* The section plane's glow, as it slices through the house. */}
+          <linearGradient id="h-cut-glow" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="var(--c3)" stopOpacity="0" />
+            <stop offset="0.5" stopColor="var(--c3)" stopOpacity="0.55" />
+            <stop offset="1" stopColor="var(--c3)" stopOpacity="0" />
           </linearGradient>
-          <mask id="h-reveal" maskUnits="userSpaceOnUse" x={VIEW.x - VIEW.w} y={VIEW.y - VIEW.h * 2} width={VIEW.w * 4} height={VIEW.h * 5}>
-            <rect x={VIEW.x - VIEW.w} y={VIEW.y - VIEW.h * 2} width={VIEW.w * 4} height={VIEW.h * 5} fill="url(#h-reveal-edge)" />
-          </mask>
+          <linearGradient id="h-cut-core" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#fff" stopOpacity="0" />
+            <stop offset="0.15" stopColor="#fff" stopOpacity="0.95" />
+            <stop offset="0.85" stopColor="#fff" stopOpacity="0.95" />
+            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+          </linearGradient>
           <linearGradient id="h-sky" gradientUnits="userSpaceOnUse" x1="0" y1={-VIEW.h * 2} x2="0" y2="0">
             <stop offset="0" className="h-sky-top" />
             <stop offset="0.62" className="h-sky-mid" />
@@ -314,10 +319,19 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
     );
   }
 
+  // The building layer is drawn twice the size around the same centre (so it renders
+  // identically), which puts its overflow (pool, garden lights) inside its own box,
+  // so the whole layer can be faded as one cached image.
   return (
-    <svg {...frame} role="img" aria-label={label}>
-      {/* The building and its garden: melted away when stepping inside (see #h-reveal). */}
-      <g className="h-building" mask="url(#h-reveal)">
+    <svg
+      {...frame}
+      className="house house--building"
+      viewBox={`${VIEW.x - VIEW.w / 2} ${VIEW.y - VIEW.h / 2} ${VIEW.w * 2} ${VIEW.h * 2}`}
+      role="img"
+      aria-label={label}
+    >
+      {/* The building and its garden: sliced away when stepping inside (see #h-slice). */}
+      <g className="h-building" clipPath="url(#h-slice)">
         {/* Pool, in front of the terrace. */}
         <polygon className="f" style={tint('#d2cdc4')} points={POOL.coping} />
         <polygon className="f" style={tint('#9fb5b6')} points={POOL.farWall} />
@@ -384,6 +398,11 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
         <polyline className="h-sweep" points={DETAILS.sweep} pathLength="100" />
       </g>
 
+      {/* The section plane: a line of light at the edge of the slice. */}
+      <g className="h-cutline">
+        <rect x={-VIEW.w * 0.02} y={VIEW.y - VIEW.h * 0.1} width={VIEW.w * 0.04} height={VIEW.h * 1.4} fill="url(#h-cut-glow)" />
+        <rect x={-1} y={VIEW.y - VIEW.h * 0.1} width={2} height={VIEW.h * 1.4} fill="url(#h-cut-core)" />
+      </g>
     </svg>
   );
 }
