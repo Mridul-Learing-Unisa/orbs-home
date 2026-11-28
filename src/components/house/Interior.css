@@ -22,7 +22,6 @@
 /* ---------- Camera ----------
    Centre the target point in the view and zoom about it. */
 .i-cam {
-  will-change: transform;
   /* --fk blends the focus in: 0 is a neutral camera (start of the flight in), 1 is the
      scene's full focus. HouseStage ties it to the flight, so there's no snap. */
   transform: translate(calc(var(--vcx) * 1px), calc(var(--vcy) * 1px))

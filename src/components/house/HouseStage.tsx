@@ -11,8 +11,8 @@ import { focusOn, SECTION, sectionAt, VIEW as SECTION_VIEW, viewAt, WINDOWS } fr
 import './House.css';
 import './Interior.css';
 
-/** How long a scene change takes to morph (matches the page palette fade). */
-const MORPH_MS = 1700;
+/** Half the crossfade: fade‑out then fade‑in, pure GPU opacity. */
+const CROSSFADE_HALF_MS = 350;
 
 /** Stepping in or out: one continuous move, in two phases. */
 const FLIGHT_MS = 2800;
@@ -105,8 +105,9 @@ function windowPoint(inside: (typeof HOUSE_SCENES)[string]['inside'], body: 'sun
  */
 export function HouseStage({ entered }: { entered: boolean }) {
   const { scene, lights, blinds, armed, temp, volume, playing } = useHome();
-  const sceneData = SCENES[scene];
-  const look = HOUSE_SCENES[sceneData.name];
+  // The visual scene lags behind the logical scene during the crossfade.
+  // sceneData and look are derived from visualScene so the CSS vars stay
+  // stable while fading out, and snap to the new values while invisible.
   const stage = useRef<HTMLDivElement>(null);
 
   // Flight progress toward `entered`, animated frame by frame. With reduced motion
@@ -194,29 +195,34 @@ export function HouseStage({ entered }: { entered: boolean }) {
     inner.style.transform = flying ? `translate3d(${(-cut).toFixed(1)}px,0,0)` : '';
   }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
 
-  // While a scene change morphs, hand-set values (lights, blinds) take the slow
-  // scene timing too, so the whole house changes together.
-  const [morphing, setMorphing] = useState(false);
-  const prevScene = useRef(scene);
-  const morphTimeout = useRef<number>(0);
-  const isSceneSwitch = prevScene.current !== scene;
-
-  if (isSceneSwitch) {
-    prevScene.current = scene;
-    if (!morphing) {
-      setMorphing(true);
-    }
-  }
+  // Scene crossfade: instead of transitioning 28+ CSS custom properties (which
+  // forces per-frame style recalc on every SVG element), we do a pure-GPU opacity
+  // fade.  Fade out (old scene) → snap all CSS vars while invisible → fade in
+  // (new scene).  Total ≈ 700 ms, every frame is a single compositor op.
+  const [visualScene, setVisualScene] = useState(scene);
+  const [crossfading, setCrossfading] = useState(false);
+  const isFirstScene = useRef(true);
 
   useEffect(() => {
-    if (morphing) {
-      window.clearTimeout(morphTimeout.current);
-      morphTimeout.current = window.setTimeout(() => {
-        setMorphing(false);
-      }, MORPH_MS);
+    if (isFirstScene.current) {
+      isFirstScene.current = false;
+      setVisualScene(scene);
+      return;
     }
-    return () => window.clearTimeout(morphTimeout.current);
-  }, [morphing, scene]);
+    if (scene === visualScene) return;
+    // Reduced motion: skip the fade, just snap.
+    if (reducedMotion()) {
+      setVisualScene(scene);
+      return;
+    }
+    setCrossfading(true); // triggers opacity: 0 via CSS
+    const id = window.setTimeout(() => {
+      setVisualScene(scene); // apply new scene vars while invisible
+      // A rAF ensures the browser paints the new vars before fading in.
+      requestAnimationFrame(() => setCrossfading(false));
+    }, CROSSFADE_HALF_MS);
+    return () => window.clearTimeout(id);
+  }, [scene, visualScene]);
 
   // Pointer parallax: sky and house drift apart a little. Writes straight to the
   // element (no re-render); CSS transitions do the easing.
@@ -258,29 +264,15 @@ export function HouseStage({ entered }: { entered: boolean }) {
     };
   }, []);
 
+  // Derive look from visualScene (the deferred scene), so CSS vars stay stable
+  // during the fade-out and snap to new values while the stage is invisible.
+  const sceneData = SCENES[visualScene];
+  const look = HOUSE_SCENES[sceneData.name];
+
   const sun = skyPoint(look.sun, 0.85);
   const moon = skyPoint(look.moon, 0.75);
-  const rawISun = windowPoint(look.inside, 'sun');
-  const rawIMoon = windowPoint(look.inside, 'moon');
-
-  const prevISun = useRef({ x: rawISun.x, y: rawISun.y });
-  const prevIMoon = useRef({ x: rawIMoon.x, y: rawIMoon.y });
-
-  if (look.inside?.body === 'sun') {
-    prevISun.current = { x: rawISun.x, y: rawISun.y };
-  }
-  if (look.inside?.body === 'moon') {
-    prevIMoon.current = { x: rawIMoon.x, y: rawIMoon.y };
-  }
-
-  const iSun =
-    look.inside?.body === 'sun'
-      ? rawISun
-      : { x: prevISun.current.x, y: prevISun.current.y, o: 0 };
-  const iMoon =
-    look.inside?.body === 'moon'
-      ? rawIMoon
-      : { x: prevIMoon.current.x, y: prevIMoon.current.y, o: 0 };
+  const iSun = windowPoint(look.inside, 'sun');
+  const iMoon = windowPoint(look.inside, 'moon');
   const cam = focusOn(look.focus);
   const vars = {
     '--light-0': lights[0] / 100,
@@ -307,7 +299,6 @@ export function HouseStage({ entered }: { entered: boolean }) {
     '--imoon-x': iMoon.x,
     '--imoon-y': iMoon.y,
     '--imoon-o': iMoon.o,
-    '--beam-color': look.focus === 'wide' || sceneData.name === 'Day' ? '#fff8e8' : '#ffb36b',
     '--fx': cam.x,
     '--fy': cam.y,
     '--cs': cam.s,
@@ -325,7 +316,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
     flying && 'is-flying',
     armed && 'is-armed',
     playing && volume > 0 && 'is-playing',
-    (morphing || isSceneSwitch) && 'is-morphing',
+    crossfading && 'is-crossfading',
   ]
     .filter(Boolean)
     .join(' ');

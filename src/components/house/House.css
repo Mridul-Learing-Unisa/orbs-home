@@ -44,11 +44,6 @@
 .house-stage {
   --px: 0;
   --py: 0;
-  --scene-t: 1.6s cubic-bezier(0.45, 0, 0.2, 1);
-  /* The camera inside pans on the scene's timing (instant with reduced motion). */
-  --cam-t: var(--scene-t);
-  /* Hand-set values (sliders) follow quickly; scene changes morph slowly. */
-  --hand-t: 0.45s ease-out;
   /* How far the backdrop reaches into the sections above and below. */
   --bleed: 22vh;
   position: absolute;
@@ -56,35 +51,16 @@
   /* Behind the neighbouring sections' text, above the page's ambient glow. */
   z-index: -1;
   overflow: hidden;
+  /* Scene changes use a GPU-only opacity crossfade (see HouseStage.tsx), so the
+     only properties that still need CSS transitions are the ones driven by user
+     sliders (lights, blinds, volume) — just 5 cheap numeric interpolations. */
   transition:
-    --night var(--scene-t),
-    --stars var(--scene-t),
-    --sun-o var(--scene-t),
-    --moon-o var(--scene-t),
-    --sun-x var(--scene-t),
-    --sun-y var(--scene-t),
-    --moon-x var(--scene-t),
-    --moon-y var(--scene-t),
-    --sky-top var(--scene-t),
-    --sky-mid var(--scene-t),
-    --sky-horizon var(--scene-t),
-    --sun-color var(--scene-t),
-    --solar var(--scene-t),
-    --light-0 var(--hand-t),
-    --light-1 var(--hand-t),
-    --light-2 var(--hand-t),
-    --blinds var(--hand-t),
-    --vol var(--hand-t),
-    --isun-x var(--scene-t),
-    --isun-y var(--scene-t),
-    --isun-o var(--scene-t),
-    --imoon-x var(--scene-t),
-    --imoon-y var(--scene-t),
-    --imoon-o var(--scene-t),
-    --beam-color var(--scene-t),
-    --fx var(--cam-t),
-    --fy var(--cam-t),
-    --cs var(--cam-t);
+    opacity 0.35s ease,
+    --light-0 0.45s ease-out,
+    --light-1 0.45s ease-out,
+    --light-2 0.45s ease-out,
+    --blinds 0.45s ease-out,
+    --vol 0.45s ease-out;
   /* Long, eased fades at both ends, across the bleed: the sky dissolves into the
      page's glow above, and the ground into the dark below. */
   --fade: linear-gradient(
@@ -102,8 +78,9 @@
   -webkit-mask-image: var(--fade);
   mask-image: var(--fade);
 }
-.house-stage.is-morphing {
-  --hand-t: var(--scene-t);
+.house-stage.is-crossfading {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Framing: the SVG is sized and placed by these; sky and ground run past its box. */
@@ -173,12 +150,7 @@
 .is-flying .slice-inner,
 .is-flying .house--land,
 .is-flying .house--building,
-.is-flying .interior,
-.is-morphing .slice,
-.is-morphing .slice-inner,
-.is-morphing .house--land,
-.is-morphing .house--building,
-.is-morphing .interior {
+.is-flying .interior {
   will-change: transform, opacity;
 }
 .is-inside .house {
@@ -442,7 +414,7 @@
   .h-sky-layer {
     transform: none;
   }
-  .house-stage {
-    --cam-t: 0s;
+  .house-stage.is-crossfading {
+    opacity: 1;
   }
 }
