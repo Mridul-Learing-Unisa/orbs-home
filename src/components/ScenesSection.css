@@ -32,28 +32,52 @@
   font-size: 0.95rem;
 }
 
-.scenes-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 22px 0 0;
+/* Exterior / Interior: a segmented switch with a pill that slides to the choice.
+   The heading ignores the pointer; the switch doesn't. */
+.view-toggle {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 22px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 20, 23, 0.45);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  pointer-events: auto;
+  text-shadow: none;
+}
+.view-toggle button {
+  position: relative;
+  z-index: 1;
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--sl);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: color 0.4s;
+}
+.view-toggle button:hover {
   color: var(--ow);
-  opacity: 0.8;
 }
-.scenes-hint::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--c3);
-  box-shadow: 0 0 12px var(--c3);
-  animation: hint-pulse 2.4s ease-in-out infinite;
+.view-toggle button[aria-pressed='true'] {
+  color: #111;
 }
-@keyframes hint-pulse {
-  50% {
-    opacity: 0.35;
-    transform: scale(0.7);
-  }
+.view-toggle-pill {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: var(--ow);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--c3) 55%, transparent);
+  transition: transform 0.5s cubic-bezier(0.6, 0, 0.2, 1);
+}
+.view-toggle[data-view='interior'] .view-toggle-pill {
+  transform: translateX(100%);
 }
 
 /* ---------- Floating control deck ----------
@@ -110,15 +134,20 @@
   .scenes-lede {
     display: none;
   }
-  .scenes-hint {
+  .view-toggle {
     margin-top: 14px;
+  }
+  .view-toggle button {
+    padding: 8px 16px;
     font-size: 0.66rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scenes-panel .panel-edge,
-  .scenes-hint::before {
+  .scenes-panel .panel-edge {
     animation: none;
+  }
+  .view-toggle-pill {
+    transition: none;
   }
 }

@@ -11,133 +11,20 @@
  * non-intersecting boxes. Rooms are hollow boxes seen through their glazing.
  */
 
-export type V3 = readonly [number, number, number];
-type V2 = readonly [number, number];
+import { makeCamera, rect } from './camera';
+import type { Box, Face, Line, Material, V2, V3 } from './camera';
 
-/* ---------- Camera ---------- */
+export type { V3 };
+export { rect };
 
-const EYE: V3 = [22, 5.5, 26];
-const LOOK_AT_XZ: V2 = [7, -3];
-const FOCAL = 1000;
+/* ---------- Camera: front-right, at drone height ---------- */
 
-const fwdLen = Math.hypot(LOOK_AT_XZ[0] - EYE[0], LOOK_AT_XZ[1] - EYE[2]);
-const FWD: V2 = [(LOOK_AT_XZ[0] - EYE[0]) / fwdLen, (LOOK_AT_XZ[1] - EYE[2]) / fwdLen];
-const RIGHT: V2 = [-FWD[1], FWD[0]];
-
-/** Distance in front of the camera, along its line of sight. */
-function viewDepth([x, , z]: V3) {
-  return (x - EYE[0]) * FWD[0] + (z - EYE[2]) * FWD[1];
-}
-
-export function project(p: V3): V2 {
-  const [x, y, z] = p;
-  const X = (x - EYE[0]) * RIGHT[0] + (z - EYE[2]) * RIGHT[1];
-  const Z = viewDepth(p);
-  return [(FOCAL * X) / Z, (-FOCAL * (y - EYE[1])) / Z];
-}
-
-/** Screen pixels per metre at a point (for things drawn flat, like trees). */
-export const scaleAt = (p: V3) => FOCAL / viewDepth(p);
-
+/** Exported so stepping inside can start its flight from exactly this viewpoint. */
+export const EXTERIOR_CAMERA: { eye: V3; look: V2 } = { eye: [22, 5.5, 26], look: [7, -3] };
+const cam = makeCamera(EXTERIOR_CAMERA.eye, EXTERIOR_CAMERA.look);
+export const { project, pts, at, scaleAt } = cam;
+const { solidFaces, roomShell } = cam;
 const r1 = (n: number) => Math.round(n * 10) / 10;
-export const pts = (ps: readonly V3[]) =>
-  ps
-    .map(project)
-    .map(([x, y]) => `${r1(x)},${r1(y)}`)
-    .join(' ');
-export const at = (p: V3) => project(p).map(r1) as unknown as V2;
-
-const dist = (p: V3) => Math.hypot(p[0] - EYE[0], p[1] - EYE[1], p[2] - EYE[2]);
-const centroid = (ps: readonly V3[]): V3 => {
-  const n = ps.length;
-  return [ps.reduce((s, p) => s + p[0], 0) / n, ps.reduce((s, p) => s + p[1], 0) / n, ps.reduce((s, p) => s + p[2], 0) / n];
-};
-
-/** Axis-aligned quad on a plane, from two opposite corners (one coordinate shared). */
-export function rect(a: V3, b: V3): V3[] {
-  if (a[2] === b[2]) return [[a[0], a[1], a[2]], [b[0], a[1], a[2]], [b[0], b[1], a[2]], [a[0], b[1], a[2]]]; // z-plane
-  if (a[0] === b[0]) return [[a[0], a[1], a[2]], [a[0], a[1], b[2]], [a[0], b[1], b[2]], [a[0], b[1], a[2]]]; // x-plane
-  return [[a[0], a[1], a[2]], [b[0], a[1], a[2]], [b[0], a[1], b[2]], [a[0], a[1], b[2]]]; // y-plane
-}
-
-/* ---------- Boxes and faces ---------- */
-
-export interface Material {
-  front: string;
-  side: string;
-  top: string;
-}
-
-interface Box {
-  id: string;
-  min: V3;
-  max: V3;
-  mat: Material;
-}
-
-export interface Face {
-  /** `${box id}-${side}`, used to attach details (windows, doors…) to a face. */
-  id: string;
-  points: string;
-  fill: string;
-  dist: number;
-}
-
-type Side = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
-
-function boxQuads({ min: [x0, y0, z0], max: [x1, y1, z1] }: Pick<Box, 'min' | 'max'>): Record<Side, { q: V3[]; n: V3 }> {
-  return {
-    front: { q: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], n: [0, 0, 1] },
-    back: { q: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], n: [0, 0, -1] },
-    right: { q: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], n: [1, 0, 0] },
-    left: { q: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], n: [-1, 0, 0] },
-    top: { q: [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], n: [0, 1, 0] },
-    bottom: { q: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], n: [0, -1, 0] },
-  };
-}
-
-const faces = (q: V3[], n: V3, sign = 1) => {
-  const c = centroid(q);
-  return sign * (n[0] * (EYE[0] - c[0]) + n[1] * (EYE[1] - c[1]) + n[2] * (EYE[2] - c[2])) > 0;
-};
-
-function shade(mat: Material, side: Side) {
-  if (side === 'top') return mat.top;
-  if (side === 'front' || side === 'back') return mat.front;
-  return mat.side;
-}
-
-/** Visible outward faces of the boxes, far to near. */
-function solidFaces(boxes: Box[]): Face[] {
-  const out: Face[] = [];
-  for (const b of boxes) {
-    for (const [side, { q, n }] of Object.entries(boxQuads(b)) as [Side, { q: V3[]; n: V3 }][]) {
-      if (!faces(q, n)) continue;
-      out.push({ id: `${b.id}-${side}`, points: pts(q), fill: shade(b.mat, side), dist: dist(centroid(q)) });
-    }
-  }
-  return out.sort((a, b) => b.dist - a.dist);
-}
-
-/** Inside surfaces of a hollow room (walls, floor, ceiling) visible from the camera. */
-function roomShell(min: V3, max: V3, colours: { wall: string; side: string; floor: string; ceiling: string }): Face[] {
-  const quads = boxQuads({ min, max });
-  const out: Face[] = [];
-  const surfaces: [Side, string][] = [
-    ['back', colours.wall],
-    ['left', colours.side],
-    ['right', colours.side],
-    ['bottom', colours.floor],
-    ['top', colours.ceiling],
-  ];
-  for (const [side, fill] of surfaces) {
-    const { q, n } = quads[side];
-    // Seen from inside, so the surface faces the opposite way to the box's outer face.
-    if (!faces(q, n, -1)) continue;
-    out.push({ id: side, points: pts(q), fill, dist: dist(centroid(q)) });
-  }
-  return out.sort((a, b) => b.dist - a.dist);
-}
 
 /* ---------- Materials ---------- */
 
@@ -172,7 +59,7 @@ export interface Room {
   light: 0 | 1 | 2;
   glass: string;
   /** Mullion lines as [x1, y1, x2, y2]. */
-  mullions: [number, number, number, number][];
+  mullions: Line[];
   shell: Face[];
   /** Flat décor on walls and floor (rugs, art), drawn before furniture. */
   flats: Face[];
@@ -184,11 +71,7 @@ export interface Room {
   glowing: Face[];
 }
 
-const line = (a: V3, b: V3): [number, number, number, number] => {
-  const [x1, y1] = at(a);
-  const [x2, y2] = at(b);
-  return [x1, y1, x2, y2];
-};
+const line = cam.line;
 
 const mat = (front: string, side: string, top: string): Material => ({ front, side, top });
 const LINEN = mat('#cfc3b2', '#b3a691', '#ddd2c2');
@@ -285,7 +168,7 @@ export const ROOMS: Record<'living' | 'kitchen' | 'bedroom', Room> = {
 
 /** Vertical lines across a z-plane (front) or x-plane (side) face, e.g. timber boards. */
 function boards(from: V3, to: V3, step: number, skip?: (u: number, y0: number, y1: number) => [number, number][]) {
-  const out: [number, number, number, number][] = [];
+  const out: Line[] = [];
   const alongX = from[2] === to[2];
   const u0 = alongX ? from[0] : from[2];
   const u1 = alongX ? to[0] : to[2];
@@ -426,3 +309,4 @@ export const TREELINE = (() => {
   ps.push(`${r1(x1)},${r1(VIEW.h * 0.02)}`);
   return ps.join(' ');
 })();
+

@@ -1,15 +1,55 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { HOUSE_SCENES } from '../../data/houseScenes';
 import { LIGHT_ROOMS, SCENES, SOLAR_MAX_KW } from '../../data/scenes';
 import { prefersRichMotion } from '../../hooks/motion';
 import { useHome } from '../../state/useHome';
 import { VIEW } from './geometry';
-import { House } from './House';
+import { House as HouseView } from './House';
+import { Interior } from './Interior';
+import { focusOn, SECTION, sectionAt, VIEW as SECTION_VIEW, viewAt, WINDOWS } from './section';
 import './House.css';
+import './Interior.css';
 
 /** How long a scene change takes to morph (matches the page palette fade). */
 const MORPH_MS = 1700;
+
+/** Stepping in or out: one continuous move, in two phases. */
+const FLIGHT_MS = 2300;
+/** Share of the move spent revealing the interior before the camera sets off. */
+const DISSOLVE = 0.32;
+/** Width of the reveal's soft edge, as a share of the view. Wide, so it melts, not cuts. */
+const FEATHER = 0.35;
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+/**
+ * The flight, from one progress value p (0 = outside, 1 = inside), in two phases
+ * that never overlap:
+ *  1. a soft-edged reveal travels across the building, melting the facade away to
+ *     show the cut-open house beneath at exactly the same angle (the section is drawn
+ *     from the exterior camera). Only the feathered band is ever part-transparent,
+ *     never the whole house, so there's no double image;
+ *  2. then the camera orbits round to face the section square-on, reframing as it
+ *     goes, while the landscape behind dims.
+ * Stepping out plays it backwards: the camera returns, then the building reappears.
+ */
+const flight = (p: number) => {
+  const camera = easeInOut(clamp01((p - DISSOLVE) / (1 - DISSOLVE)));
+  return {
+    /** How far the reveal has travelled across the house (0–1). */
+    wipe: easeInOut(clamp01(p / DISSOLVE)),
+    camera,
+    land: 1 - LAND_DIM * camera,
+  };
+};
+/** How much the landscape dims behind the cut-open house (0–1). */
+const LAND_DIM = 0.5;
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** The exterior doesn't change during the flight, so it isn't redrawn each frame. */
+const House = memo(HouseView);
 
 /** "living room 8%, kitchen dark, bedroom dark" */
 function describeLights(lights: readonly number[]) {
@@ -25,6 +65,18 @@ function describeBlinds(blinds: number) {
   return `blinds ${blinds}% open`;
 }
 
+/** What each scene adds inside, for the screen-reader description. */
+const INSIDE_PROPS: Record<string, string> = {
+  Sunrise: 'sun rising in the bedroom window',
+  Day: 'daylight through the glass',
+  Sunset: 'low sun across the living room',
+  Entertain: 'guests in the kitchen',
+  Cinema: 'screen down',
+  Night: 'moon outside',
+  Sleep: 'night-light on',
+  Away: 'sensors sweeping every room',
+};
+
 /** A sky body's position in SVG units: across the view, and up from the horizon (y = 0). */
 const skyPoint = (p: { x: number; y: number } | undefined, fallbackX: number) => ({
   x: VIEW.x + (p?.x ?? fallbackX) * VIEW.w,
@@ -32,15 +84,71 @@ const skyPoint = (p: { x: number; y: number } | undefined, fallbackX: number) =>
   y: p ? -p.y * VIEW.h * 1.1 : VIEW.h * 0.15,
 });
 
+/** Sun or moon seen from inside: a point within one of the back-wall windows. */
+function windowPoint(inside: (typeof HOUSE_SCENES)[string]['inside'], body: 'sun' | 'moon') {
+  const living = WINDOWS[0].box;
+  if (!inside || inside.body !== body) {
+    // Set below the living-room horizon, out of sight.
+    return { x: living.x + living.w * 0.7, y: living.y + living.h * 1.2, o: 0 };
+  }
+  const w = (WINDOWS.find((win) => win.id === inside.window) ?? WINDOWS[0]).box;
+  return { x: w.x + inside.u * w.w, y: w.y + inside.v * w.h, o: 1 };
+}
+
 /**
- * The house stage: the house as the section's backdrop, with the live home state
- * and the scene's sky handed to it as CSS custom properties.
+ * The house stage: the house as the section's backdrop, outside or cut open
+ * inside, with the live home state and the scene's look handed to it as CSS
+ * custom properties.
  */
-export function HouseStage() {
-  const { scene, lights, blinds, armed } = useHome();
+export function HouseStage({ entered }: { entered: boolean }) {
+  const { scene, lights, blinds, armed, temp, volume, playing } = useHome();
   const sceneData = SCENES[scene];
   const look = HOUSE_SCENES[sceneData.name];
   const stage = useRef<HTMLDivElement>(null);
+
+  // Flight progress toward `entered`, animated frame by frame. With reduced motion
+  // there's no flight: progress follows `entered` directly and CSS crossfades.
+  const [animated, setProgress] = useState(entered ? 1 : 0);
+  const progressRef = useRef(animated);
+  const still = reducedMotion();
+  const progress = still ? (entered ? 1 : 0) : animated;
+  useEffect(() => {
+    const target = entered ? 1 : 0;
+    if (reducedMotion()) {
+      progressRef.current = target;
+      return;
+    }
+    const from = progressRef.current;
+    if (from === target) return;
+    const duration = FLIGHT_MS * Math.abs(target - from);
+    const start = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const k = Math.min(1, (now - start) / duration);
+      progressRef.current = from + (target - from) * k;
+      setProgress(progressRef.current);
+      if (k < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [entered]);
+  const flying = progress > 0 && progress < 1;
+  const { wipe, camera: t, land } = flight(progress);
+
+  // Slide the reveal's soft edge (a mask gradient inside the memoised exterior) across
+  // the house. Its feathered band starts fully off the left of the view and ends fully
+  // off the right, so the building neither pops at the start nor lingers at the end.
+  // Once inside it stays fully revealed, so the building can't flash back as the
+  // flight ends. (With reduced motion there's no sweep; the building crossfades.)
+  const revealed = flying ? wipe : progress === 1 && !still ? 1 : 0;
+  useLayoutEffect(() => {
+    const edge = stage.current?.querySelector('#h-reveal-edge');
+    if (!edge) return;
+    const from = VIEW.x - VIEW.w * 0.1 - FEATHER * VIEW.w;
+    const to = VIEW.x + VIEW.w * 1.1;
+    const x1 = revealed > 0 ? from + revealed * (to - from) : VIEW.x - VIEW.w;
+    const x2 = revealed > 0 ? x1 + FEATHER * VIEW.w : VIEW.x - VIEW.w * 0.99;
+    edge.setAttribute('x1', x1.toFixed(1));
+    edge.setAttribute('x2', x2.toFixed(1));
+  }, [revealed]);
 
   // While a scene change morphs, hand-set values (lights, blinds) take the slow
   // scene timing too, so the whole house changes together.
@@ -94,12 +202,16 @@ export function HouseStage() {
 
   const sun = skyPoint(look.sun, 0.85);
   const moon = skyPoint(look.moon, 0.75);
+  const iSun = windowPoint(look.inside, 'sun');
+  const iMoon = windowPoint(look.inside, 'moon');
+  const cam = focusOn(look.focus);
   const vars = {
     '--light-0': lights[0] / 100,
     '--light-1': lights[1] / 100,
     '--light-2': lights[2] / 100,
     '--blinds': blinds / 100,
     '--solar': Math.min(1, sceneData.solar / SOLAR_MAX_KW),
+    '--vol': volume / 100,
     '--night': look.night,
     '--stars': look.stars,
     '--sky-top': look.sky.top,
@@ -112,17 +224,57 @@ export function HouseStage() {
     '--moon-o': look.moon ? 1 : 0,
     '--moon-x': moon.x,
     '--moon-y': moon.y,
+    '--isun-x': iSun.x,
+    '--isun-y': iSun.y,
+    '--isun-o': iSun.o,
+    '--imoon-x': iMoon.x,
+    '--imoon-y': iMoon.y,
+    '--imoon-o': iMoon.o,
+    '--fx': cam.x,
+    '--fy': cam.y,
+    '--cs': cam.s,
+    // At rest exactly one house shows. Mid-flight the building stays solid and the
+    // soft reveal melts it away over the cutaway beneath. The landscape stays,
+    // dimmed while inside. (With reduced motion there's no sweep; CSS crossfades.)
+    '--ext-o': flying ? 1 : progress === 1 ? 0 : 1,
+    '--land-o': flying ? land : progress === 1 ? 1 - LAND_DIM : 1,
+    '--int-o': progress > 0 ? 1 : 0,
   } as CSSProperties;
 
-  const label =
-    `Outside the house — ${sceneData.name}: ${describeLights(lights)}, ${describeBlinds(blinds)}` +
-    (armed ? ', alarm armed.' : '.');
+  const state = `${describeLights(lights)}, ${describeBlinds(blinds)}${armed ? ', alarm armed' : ''}`;
+  const outsideLabel = `Outside the house — ${sceneData.name}: ${state}.`;
+  const insideLabel = `Inside the house — ${sceneData.name}: ${INSIDE_PROPS[sceneData.name]}, ${state}.`;
 
-  const className = ['house-stage', armed && 'is-armed', morphing && 'is-morphing'].filter(Boolean).join(' ');
+  const className = [
+    'house-stage',
+    `scene-${sceneData.name.toLowerCase()}`,
+    `focus-${look.focus}`,
+    entered && 'is-inside',
+    flying && 'is-flying',
+    armed && 'is-armed',
+    playing && volume > 0 && 'is-playing',
+    morphing && 'is-morphing',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div ref={stage} className={className} style={vars}>
-      <House label={label} />
+      {/* Three layers, bottom to top: the landscape, the cut-open interior, and the
+          exterior building, which melts away to reveal it. */}
+      <House layer="land" />
+      <div className="house-view" aria-hidden={!entered}>
+        <Interior
+          label={insideLabel}
+          temp={temp}
+          section={flying ? sectionAt(t) : SECTION}
+          view={flying ? viewAt(t) : SECTION_VIEW}
+          frame={flying ? t : 1}
+        />
+      </div>
+      <div className="house-view" aria-hidden={entered}>
+        <House layer="building" label={outsideLabel} />
+      </div>
     </div>
   );
 }

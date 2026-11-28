@@ -20,6 +20,11 @@ export interface HouseScene {
   moon?: { x: number; y: number };
   /** Star visibility, 0–1. */
   stars: number;
+  /**
+   * Seen from inside: which window the sun or moon shows in, and where in that
+   * window (u across, v down, 0–1). The horizon sits at v ≈ 0.7.
+   */
+  inside?: { body: 'sun' | 'moon'; window: 'living' | 'kitchen' | 'bedHigh' | 'bedSide'; u: number; v: number };
 }
 
 export const HOUSE_SCENES: Record<string, HouseScene> = {
@@ -29,6 +34,7 @@ export const HOUSE_SCENES: Record<string, HouseScene> = {
     night: 0.32,
     sun: { x: 0.14, y: 0.06, color: '#ffd29a' },
     stars: 0.08,
+    inside: { body: 'sun', window: 'bedSide', u: 0.5, v: 0.66 },
   },
   Day: {
     focus: 'wide',
@@ -36,6 +42,7 @@ export const HOUSE_SCENES: Record<string, HouseScene> = {
     night: 0,
     sun: { x: 0.82, y: 0.42, color: '#fff6df' },
     stars: 0,
+    inside: { body: 'sun', window: 'living', u: 0.82, v: 0.16 },
   },
   Sunset: {
     focus: 'living',
@@ -43,6 +50,7 @@ export const HOUSE_SCENES: Record<string, HouseScene> = {
     night: 0.42,
     sun: { x: 0.86, y: 0.05, color: '#ffb36b' },
     stars: 0.1,
+    inside: { body: 'sun', window: 'living', u: 0.78, v: 0.62 },
   },
   Entertain: {
     focus: 'kitchen',
@@ -62,6 +70,7 @@ export const HOUSE_SCENES: Record<string, HouseScene> = {
     night: 0.9,
     moon: { x: 0.7, y: 0.4 },
     stars: 1,
+    inside: { body: 'moon', window: 'bedHigh', u: 0.8, v: 0.3 },
   },
   Sleep: {
     focus: 'bedroom',
@@ -69,6 +78,7 @@ export const HOUSE_SCENES: Record<string, HouseScene> = {
     night: 0.96,
     moon: { x: 0.7, y: 0.3 },
     stars: 0.65,
+    inside: { body: 'moon', window: 'bedSide', u: 0.5, v: 0.22 },
   },
   Away: {
     focus: 'pullback',

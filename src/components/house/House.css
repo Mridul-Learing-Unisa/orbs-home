@@ -35,6 +35,8 @@
   --px: 0;
   --py: 0;
   --scene-t: 1.6s cubic-bezier(0.45, 0, 0.2, 1);
+  /* The camera inside pans on the scene's timing (instant with reduced motion). */
+  --cam-t: var(--scene-t);
   /* Hand-set values (sliders) follow quickly; scene changes morph slowly. */
   --hand-t: 0.45s ease-out;
   /* How far the backdrop reaches into the sections above and below. */
@@ -61,7 +63,17 @@
     --light-0 var(--hand-t),
     --light-1 var(--hand-t),
     --light-2 var(--hand-t),
-    --blinds var(--hand-t);
+    --blinds var(--hand-t),
+    --vol var(--hand-t),
+    --isun-x var(--scene-t),
+    --isun-y var(--scene-t),
+    --isun-o var(--scene-t),
+    --imoon-x var(--scene-t),
+    --imoon-y var(--scene-t),
+    --imoon-o var(--scene-t),
+    --fx var(--cam-t),
+    --fy var(--cam-t),
+    --cs var(--cam-t);
   /* Long, eased fades at both ends, across the bleed: the sky dissolves into the
      page's glow above, and the ground into the dark below. */
   --fade: linear-gradient(
@@ -84,11 +96,25 @@
 }
 
 /* Framing: the SVG is sized and placed by these; sky and ground run past its box. */
-.house {
-  /* Sits between the heading and the deck, toward the right. */
+/* Each view's wrapper only carries aria-hidden; the SVG inside is laid out by the stage. */
+.house-view {
+  display: contents;
+}
+
+/* Both views sit in the same frame: between the heading and the deck, toward the right. */
+.house-stage {
   --house-w: min(72vw, 118vh);
   --house-dx: 11vw;
   --house-dy: -6vh;
+  /* The interior gets its own frame, clear of the heading, so camera moves stay inside it. */
+  --in-w: min(52vw, 96vh);
+  --in-dx: 20vw;
+  --in-dy: -8vh;
+  --in-h: auto;
+  --fly: cubic-bezier(0.65, 0, 0.35, 1);
+}
+.house,
+.interior {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -96,8 +122,53 @@
   height: auto;
   overflow: visible;
   translate: calc(-50% + var(--house-dx)) calc(-50% + var(--house-dy));
+}
+
+/* ---------- Outside ⇄ inside ----------
+   HouseStage flies the camera (see flight() there): the exterior dissolves over the
+   cut-open house drawn from the very same viewpoint, then the camera orbits round
+   to face it. Here: each view's opacity, and the interior's frame, which morphs
+   from the exterior's framing (--k = 0) to its own (--k = 1) as the camera moves. */
+.house,
+.interior {
+  /* Both lean with the pointer by the same amount, so the dissolve lines up exactly. */
   transform: translate(calc(var(--px) * -1.4%), calc(var(--py) * -1%));
+}
+.house {
   transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Opacity only ever switches at rest: the flight itself decides what shows (slice,
+   camera), so no fade may linger after it lands. Reduced motion crossfades instead. */
+.h-building {
+  opacity: var(--ext-o, 1);
+}
+.h-land {
+  opacity: var(--land-o, 1);
+}
+.is-inside .house {
+  pointer-events: none;
+}
+.interior {
+  --k: 1;
+  width: calc(var(--house-w) + (var(--in-w) - var(--house-w)) * var(--k));
+  translate: calc(-50% + var(--house-dx) + (var(--in-dx) - var(--house-dx)) * var(--k))
+    calc(-50% + var(--house-dy) + (var(--in-dy) - var(--house-dy)) * var(--k));
+  opacity: var(--int-o, 0);
+  pointer-events: none;
+  transition: transform 1.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Frame by frame while flying: no easing on top of the camera's own. */
+@media (prefers-reduced-motion: reduce) {
+  .h-building,
+  .h-land,
+  .interior {
+    transition: opacity 0.6s ease;
+  }
+}
+/* Sun and moon are placed for the settled view; keep them out of the flight. */
+.is-flying .i-sun,
+.is-flying .i-moon {
+  visibility: hidden;
 }
 .h-sky-layer {
   transform: translate(calc(var(--px) * 12px), calc(var(--py) * 8px));
@@ -304,17 +375,25 @@
 /* ---------- Responsive ---------- */
 
 @media (max-width: 760px) {
-  .house {
+  .house-stage {
     --house-w: 136vw;
     --house-dx: 4vw;
     --house-dy: -3vh;
+    /* Wider than the screen: the screen edge crops it, cleanly. */
+    --in-w: 128vw;
+    --in-dx: 0px;
+    --in-dy: 4vh;
   }
 
 }
 
+/* Reduced motion: no fly-through or parallax, just a crossfade. */
 @media (prefers-reduced-motion: reduce) {
   .house,
   .h-sky-layer {
     transform: none;
+  }
+  .house-stage {
+    --cam-t: 0s;
   }
 }

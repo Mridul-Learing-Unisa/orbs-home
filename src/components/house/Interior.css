@@ -1,0 +1,328 @@
+/*
+ * Inside the house. HouseStage sets, on .house-stage:
+ *   --isun-x/y/o, --imoon-x/y/o   sun and moon in the interior's SVG units, and visibility
+ *   --fx, --fy, --cs              camera target (point and zoom) for the current scene
+ *   --vol                         music volume, 0–1
+ * plus classes: is-inside, is-playing, is-armed and scene-<name>.
+ * Room light, blinds, sky and night come from the same variables as the exterior.
+ */
+
+@property --isun-x { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --isun-y { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --isun-o { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --imoon-x { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --imoon-y { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --imoon-o { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --fx { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --fy { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --cs { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --vol { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+/* ---------- Camera ----------
+   Centre the target point in the view and zoom about it. */
+.i-cam {
+  /* --fk blends the focus in: 0 is a neutral camera (start of the flight in), 1 is the
+     scene's full focus. HouseStage ties it to the flight, so there's no snap. */
+  transform: translate(calc(var(--vcx) * 1px), calc(var(--vcy) * 1px))
+    scale(calc(1 + (var(--cs) - 1) * var(--fk, 1)))
+    translate(
+      calc((var(--vcx) + (var(--fx) - var(--vcx)) * var(--fk, 1)) * -1px),
+      calc((var(--vcy) + (var(--fy) - var(--vcy)) * var(--fk, 1)) * -1px)
+    );
+}
+
+/* ---------- Rooms ----------
+   Surfaces carry their lamp-lit colour in --f and sink toward black with --dk,
+   which falls as the room's light (or daylight) rises. */
+.i-room-0 {
+  --l: var(--light-0);
+}
+.i-room-1 {
+  --l: var(--light-1);
+}
+.i-room-2 {
+  --l: var(--light-2);
+}
+.i-room {
+  --dk: calc(0.9 - min(0.9, max(var(--l) * 1.25, (1 - var(--night)) * 0.75)));
+}
+.i-f {
+  fill: color-mix(in oklab, var(--f) calc(100% - var(--dk) * 100%), #07080c);
+}
+.i-bulb {
+  opacity: calc(0.15 + min(0.85, var(--l) * 3));
+}
+.i-lamp {
+  opacity: min(1, calc(var(--l) * 1.4));
+  mix-blend-mode: screen;
+}
+
+/* Spotlight: when a scene is about one room, the others step back into shadow. */
+.i-dim {
+  fill: #07080c;
+  opacity: 0;
+  transition: opacity 1.6s;
+}
+.focus-living .i-dim:not(.i-dim--living),
+.focus-kitchen .i-dim:not(.i-dim--kitchen),
+.focus-bedroom .i-dim:not(.i-dim--bedroom) {
+  opacity: 0.5;
+}
+
+/* ---------- Windows ---------- */
+
+.i-frame {
+  fill: none;
+  stroke: #1a1a1d;
+  stroke-width: 3;
+}
+.i-mullions {
+  stroke: #1a1a1d;
+  stroke-width: 2;
+}
+.i-blind {
+  transform: scaleY(calc(1 - var(--blinds)));
+}
+.i-blind-dark {
+  fill: #07080c;
+  opacity: calc(var(--dk) * 0.85);
+}
+.i-sun {
+  transform: translate(calc(var(--isun-x) * 1px), calc(var(--isun-y) * 1px));
+  opacity: var(--isun-o);
+}
+.i-moon {
+  transform: translate(calc(var(--imoon-x) * 1px), calc(var(--imoon-y) * 1px));
+  opacity: var(--imoon-o);
+}
+.i-stars {
+  fill: #fff;
+  opacity: var(--stars);
+}
+.i-path-light {
+  opacity: calc(max(0, var(--night) - 0.3) * 1.3);
+}
+
+/* ---------- Climate ---------- */
+
+.i-vent {
+  fill: #3a3835;
+}
+.i-thermostat rect {
+  fill: #1d1d20;
+  stroke: #45454b;
+  stroke-width: 0.012;
+}
+.i-thermostat text {
+  fill: #e8e7e4;
+  font-size: 0.17px;
+  font-weight: 500;
+  letter-spacing: -0.01px;
+}
+.i-air {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 9 7;
+  animation: air 1.8s linear infinite;
+  transition:
+    stroke 1.2s,
+    opacity 1.2s;
+}
+.i-air--cool {
+  stroke: #8fd0ff;
+  opacity: 0.85;
+}
+.i-air--warm {
+  stroke: #ffb35c;
+  opacity: 0.85;
+}
+.i-air--neutral {
+  stroke: #ffffff;
+  opacity: 0.2;
+}
+@keyframes air {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+/* ---------- Sound ---------- */
+
+.i-cone {
+  fill: #3b3b3f;
+  stroke: #141416;
+  stroke-width: 1;
+}
+.is-playing .i-cone {
+  animation: thump 0.45s ease-in-out infinite alternate;
+}
+@keyframes thump {
+  to {
+    transform: scale(calc(1 + var(--vol) * 0.14));
+  }
+}
+.i-wave {
+  fill: none;
+  stroke: var(--c3);
+  stroke-width: 1.5;
+  opacity: 0;
+}
+.is-playing .i-wave {
+  animation: wave 1.65s ease-out infinite;
+}
+@keyframes wave {
+  from {
+    transform: scale(0.3);
+    opacity: calc(var(--vol) * 0.9);
+  }
+  to {
+    transform: scale(calc(0.8 + var(--vol) * 1.6));
+    opacity: 0;
+  }
+}
+
+/* ---------- Power and security ---------- */
+
+.i-battery-level {
+  fill: var(--c3);
+  opacity: calc(0.25 + var(--solar) * 0.75);
+}
+.i-poche {
+  fill: #121215;
+  stroke: #34343a;
+  stroke-width: 1;
+}
+.i-lock rect {
+  fill: #3e8f5c;
+  transition: fill 0.6s;
+}
+.i-lock-shackle {
+  fill: none;
+  stroke: #3e8f5c;
+  stroke-width: 0.06;
+  transform: translateY(-0.09px);
+  transition:
+    transform 0.5s cubic-bezier(0.5, 0, 0.2, 1),
+    stroke 0.6s;
+}
+.is-armed .i-lock rect {
+  fill: #ff4b4b;
+}
+.is-armed .i-lock-shackle {
+  stroke: #ff4b4b;
+  transform: none;
+}
+
+/* ---------- Scene props: fade and slide, never pop ---------- */
+
+/* Cinema: the screen unrolls from the ceiling, then the projector comes on. */
+.i-screen {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  transform: scaleY(0);
+  transition: transform 1.3s cubic-bezier(0.6, 0, 0.2, 1);
+}
+.scene-cinema .i-screen {
+  transform: scaleY(1);
+}
+.i-film {
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+.scene-cinema .i-film {
+  opacity: 0.8;
+  transition-delay: 1.1s;
+  animation: film 5s ease-in-out infinite alternate;
+}
+@keyframes film {
+  50% {
+    opacity: 0.5;
+  }
+}
+.i-projector-beam {
+  opacity: 0;
+  mix-blend-mode: screen;
+  transition: opacity 0.8s;
+}
+.scene-cinema .i-projector-beam {
+  opacity: 0.45;
+  transition-delay: 1.1s;
+}
+
+/* Low sun through the glass, softened by however far the blinds are open. */
+.i-sunbeam {
+  --beam: 0;
+  fill: url(#i-beam-warm);
+  mix-blend-mode: screen;
+  opacity: calc(var(--beam) * (0.15 + var(--blinds) * 0.85));
+  transition: opacity 1.6s;
+}
+.scene-sunset .i-sunbeam--living,
+.scene-sunrise .i-sunbeam--bedroom {
+  --beam: 1;
+}
+.scene-day .i-sunbeam--living,
+.scene-day .i-sunbeam--kitchen {
+  --beam: 0.7;
+  fill: url(#i-beam-cool);
+}
+
+/* Entertain: guests arrive and glasses appear on the island. */
+.i-guests,
+.i-glasses {
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 1s,
+    transform 1s;
+}
+.scene-entertain .i-guests,
+.scene-entertain .i-glasses {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.5s;
+}
+.i-guests path,
+.i-guests circle {
+  fill: #2b2420;
+}
+.i-glasses path {
+  fill: rgba(255, 255, 255, 0.35);
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 0.012;
+}
+
+/* Sleep: just a night-light by the bed. */
+.i-nightlight {
+  opacity: 0;
+  mix-blend-mode: screen;
+  transition: opacity 1.6s;
+}
+.scene-sleep .i-nightlight {
+  opacity: 0.9;
+}
+
+/* Away: motion sensors sweep every room. */
+.i-sensor {
+  opacity: 0;
+  transition: opacity 1s;
+}
+.scene-away .i-sensor {
+  opacity: 0.6;
+  animation: scan 3.2s ease-in-out infinite alternate;
+}
+@keyframes scan {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(20deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .i-screen {
+    transition: none;
+  }
+}
