@@ -1,10 +1,124 @@
+/* One screen tall: heading at the top, deck at the bottom, the house behind both. */
 .scenes {
-  padding: 14vh 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100svh;
+  min-height: 640px;
+  max-height: 1200px;
+  /* Not clipped: the house backdrop runs past the section's edges and fades
+     out over its neighbours, so the sections blend instead of meeting at a line. */
+}
+
+/* Two classes, so this outranks .wrap's padding shorthand. */
+.scenes .scenes-head {
+  position: relative;
+  z-index: 1;
+  padding-top: clamp(28px, 9vh, 110px);
+  pointer-events: none;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.35);
+}
+.scenes-head h2 {
+  font-size: clamp(2rem, min(4.4vw, 7.4vh), 4.4rem);
 }
 .scenes-kicker {
-  margin: 22px 0 48px;
+  margin: 18px 0 0;
 }
+.scenes-lede {
+  margin: 10px 0 0;
+  max-width: 30ch;
+  color: color-mix(in srgb, var(--ow) 70%, transparent);
+  font-size: 0.95rem;
+}
+
 .scenes-hint {
-  text-align: center;
-  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 0;
+  color: var(--ow);
+  opacity: 0.8;
+}
+.scenes-hint::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c3);
+  box-shadow: 0 0 12px var(--c3);
+  animation: hint-pulse 2.4s ease-in-out infinite;
+}
+@keyframes hint-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+/* ---------- Floating control deck ----------
+   Docked to the bottom of the screen as frosted glass over the house. */
+.scenes-panel {
+  position: relative;
+  z-index: 2;
+  margin-top: auto;
+  padding-bottom: clamp(16px, 4vh, 44px);
+  pointer-events: none;
+}
+.scenes-panel .panel-edge {
+  pointer-events: auto;
+  background: linear-gradient(rgba(38, 38, 42, 0.5), rgba(18, 18, 21, 0.66));
+  border-color: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 40px 80px -30px rgba(0, 0, 0, 0.85),
+    0 20px 120px -40px color-mix(in srgb, var(--c1) 70%, transparent);
+  animation: deck-float 7s ease-in-out infinite;
+}
+.scenes-panel .panel {
+  background: radial-gradient(
+    90% 120% at 20% 0,
+    color-mix(in srgb, var(--c1) 14%, rgba(14, 14, 16, 0.45)),
+    rgba(11, 11, 13, 0.5)
+  );
+}
+.scenes-panel .tile {
+  background: rgba(255, 255, 255, 0.045);
+}
+/* Holds still while in use, so controls never drift under the pointer. */
+.scenes-panel .panel-edge:hover,
+.scenes-panel .panel-edge:focus-within {
+  animation-play-state: paused;
+}
+/* A slow hover, a few pixels: enough to read as floating, not enough to distract. */
+@keyframes deck-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@media (max-width: 760px) {
+  .scenes .scenes-head {
+    padding-top: 7vh;
+  }
+  .scenes-head h2 {
+    font-size: clamp(1.8rem, 8.5vw, 2.6rem);
+  }
+  .scenes-lede {
+    display: none;
+  }
+  .scenes-hint {
+    margin-top: 14px;
+    font-size: 0.66rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenes-panel .panel-edge,
+  .scenes-hint::before {
+    animation: none;
+  }
 }

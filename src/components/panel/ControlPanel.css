@@ -1,15 +1,10 @@
-/* Scrolls sideways on narrow screens. A scrolling box clips everything outside it,
-   so the padding is large enough to hold the panel's whole glow (it reaches ~140px
-   below and ~80px above the panel), and the negative margins give that space back
-   so the page layout is unchanged. Too little room here shows as a hard edge. */
+/* The deck: one row of six tiles on wide screens; below that, a strip you swipe
+   through tile by tile (see Responsive), so it's always one compact row. */
 .panel-scroll {
-  overflow-x: auto;
-  padding: 110px var(--gutter) 180px;
-  margin: -110px 0 -140px;
+  padding: 0 var(--gutter);
 }
 
 .panel-edge {
-  min-width: 1180px;
   max-width: 1500px;
   margin: 0 auto;
   padding: 12px;
@@ -29,7 +24,6 @@
     minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.85fr)
     minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 0.9fr);
   gap: 10px;
-  min-height: 320px;
   padding: 10px;
   border-radius: 16px;
   background: radial-gradient(90% 120% at 20% 0, color-mix(in srgb, var(--c1) 18%, #0e0e10), #0b0b0d);
@@ -210,74 +204,65 @@
 }
 
 /* ---------- Responsive ----------
-   Below the panel's full width it stops scrolling sideways and reflows into a grid. */
-@media (max-width: 1300px) {
-  /* Nothing scrolls any more, so nothing clips the glow: no need for the extra room. */
-  .panel-scroll {
-    overflow: visible;
-    padding: 0 var(--gutter);
-    margin: 0;
-  }
-  .panel-edge {
-    min-width: 0;
-  }
-  /* Scene + Lights / Climate, Blinds, Sound / Energy across the bottom. */
+   Below the width where six tiles fit side by side, the row scrolls sideways:
+   each tile keeps a comfortable width, snaps into place, and the next one peeks
+   in from the edge so it's clear there's more. */
+@media (max-width: 1320px) {
   .panel {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 10px;
+    scrollbar-width: none;
+  }
+  .panel::-webkit-scrollbar {
+    display: none;
+  }
+  .tile {
+    flex: 0 0 230px;
+    scroll-snap-align: start;
   }
   .tile--scene {
-    grid-column: span 2;
+    flex-basis: 330px;
   }
-  .tile--energy {
-    grid-column: 1 / -1;
+  .tile--lights,
+  .tile--sound {
+    flex-basis: 270px;
   }
   .window {
-    min-height: 120px;
+    min-height: 110px;
   }
 }
 
-/* Tablets and large phones: Scene and Lights full width, then pairs. */
 @media (max-width: 760px) {
   .panel-edge {
     padding: 8px;
     border-radius: 20px;
   }
   .panel {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     padding: 8px;
     border-radius: 13px;
   }
-  .tile--scene,
-  .tile--lights {
-    grid-column: 1 / -1;
+  /* Sized against the strip, so the next tile always peeks in. */
+  .tile,
+  .tile--lights,
+  .tile--sound {
+    flex-basis: 74%;
   }
-  .tile--energy {
-    grid-column: auto;
+  .tile--scene {
+    flex-basis: 88%;
   }
   .scene-buttons button {
     font-size: 0.7rem;
   }
 }
 
-/* Small phones: one tile per row. */
-@media (max-width: 480px) {
-  .panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Very narrow screens: two rows of four scene buttons would cramp the labels. */
-@media (max-width: 359px) {
-  .scene-buttons {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 /* Touch screens: finger-sized controls. */
 @media (pointer: coarse) {
   .scene-buttons button {
-    padding: 12px 0;
+    padding: 11px 0;
   }
   .stepper button {
     width: 44px;

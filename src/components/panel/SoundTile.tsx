@@ -11,7 +11,7 @@ export function SoundTile() {
   const live = playing && volume > 0;
 
   return (
-    <Tile title="Sound">
+    <Tile title="Sound" className="tile--sound">
       <div className={`eq${live ? ' on' : ''}`} aria-hidden="true">
         {Array.from({ length: EQ_BARS }, (_, i) => (
           <i key={i} />
