@@ -28,7 +28,7 @@ const easeSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 
 /**
  * The flight, from one progress value p (0 = outside, 1 = inside), in two phases:
- *  1. an invisible section plane sweeps across the building, slicing the facade away
+ *  1. a glowing section plane sweeps across the building, slicing the facade away
  *     to reveal the cut-open house beneath at exactly the same angle (the section is
  *     drawn from the exterior camera);
  *  2. then the camera orbits round to face it square-on, while the landscape dims.
@@ -156,7 +156,8 @@ export function HouseStage({ entered }: { entered: boolean }) {
   //  - each layer's opacity;
   //  - the slice: an outer wrapper clips and slides right while the inner one slides
   //    back left by the same amount, so the building stays put and is cut away from
-  //    the left, purely with transforms.
+  //    the left, purely with transforms;
+  //  - the glowing plane, an HTML line moved with a transform.
   useLayoutEffect(() => {
     const root = stage.current;
     const land = root?.querySelector<SVGSVGElement>('.house--land');
@@ -164,7 +165,8 @@ export function HouseStage({ entered }: { entered: boolean }) {
     const inside = root?.querySelector<SVGSVGElement>('.interior');
     const outer = root?.querySelector<HTMLElement>('.slice');
     const inner = root?.querySelector<HTMLElement>('.slice-inner');
-    if (!root || !land || !el || !inside || !outer || !inner) return;
+    const line = root?.querySelector<HTMLElement>('.cutline');
+    if (!root || !land || !el || !inside || !outer || !inner || !line) return;
     land.style.opacity = String(landOpacity);
     inside.style.opacity = String(interiorOpacity);
     el.style.opacity = String(exteriorOpacity);
@@ -193,6 +195,17 @@ export function HouseStage({ entered }: { entered: boolean }) {
     // At rest: no transform at all, so the wrappers don't become layers of their own.
     outer.style.transform = flying ? `translate3d(${cut.toFixed(1)}px,0,0)` : '';
     inner.style.transform = flying ? `translate3d(${(-cut).toFixed(1)}px,0,0)` : '';
+    // The glowing plane only shows over the walls: it fades in as it reaches them and
+    // out as it leaves, so it never hangs in empty space or switches off abruptly.
+    const ramp = 0.14 * (WALL_SPAN.x1 - WALL_SPAN.x0);
+    const over = Math.min((x - WALL_SPAN.x0) / ramp, (WALL_SPAN.x1 - x) / ramp);
+    const glow = flying ? Math.min(1, Math.max(0, over)) : 0;
+    line.style.opacity = (glow * glow * (3 - 2 * glow)).toFixed(3);
+    if (glow > 0) {
+      line.style.top = `${(lr.top - sr.top - lr.height * 0.1).toFixed(1)}px`;
+      line.style.height = `${(lr.height * 1.4).toFixed(1)}px`;
+      line.style.transform = `translate3d(${cut.toFixed(1)}px,0,0)`;
+    }
   }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
 
   // Scene crossfade: instead of transitioning 28+ CSS custom properties (which
@@ -342,6 +355,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
           </div>
         </div>
       </div>
+      <div className="cutline" aria-hidden="true" />
     </div>
   );
 }
