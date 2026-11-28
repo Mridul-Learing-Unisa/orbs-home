@@ -310,3 +310,14 @@ export const TREELINE = (() => {
   return ps.join(' ');
 })();
 
+
+/** Horizontal extent of everything in the building layer, so the reveal crosses
+ *  just the house (not empty margins) and spends its whole time doing visible work. */
+export const BUILDING_SPAN = (() => {
+  const xs = [
+    ...FACES.flatMap((f) => f.points.split(' ').map((p) => Number(p.split(',')[0]))),
+    ...POOL.coping.split(' ').map((p) => Number(p.split(',')[0])),
+    ...BOLLARDS.flatMap((b) => [b.head[0] - b.scale, b.head[0] + b.scale]),
+  ];
+  return { x0: Math.min(...xs), x1: Math.max(...xs) };
+})();

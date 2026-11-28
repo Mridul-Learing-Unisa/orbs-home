@@ -1,12 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { HOUSE_SCENES } from '../../data/houseScenes';
 import { LIGHT_ROOMS, SCENES, SOLAR_MAX_KW } from '../../data/scenes';
 import { prefersRichMotion } from '../../hooks/motion';
 import { useHome } from '../../state/useHome';
-import { VIEW } from './geometry';
+import { BUILDING_SPAN, VIEW } from './geometry';
 import { House as HouseView } from './House';
-import { Interior } from './Interior';
+import { Interior as InteriorView } from './Interior';
 import { focusOn, SECTION, sectionAt, VIEW as SECTION_VIEW, viewAt, WINDOWS } from './section';
 import './House.css';
 import './Interior.css';
@@ -15,11 +15,14 @@ import './Interior.css';
 const MORPH_MS = 1700;
 
 /** Stepping in or out: one continuous move, in two phases. */
-const FLIGHT_MS = 2300;
+const FLIGHT_MS = 2600;
 /** Share of the move spent revealing the interior before the camera sets off. */
-const DISSOLVE = 0.32;
-/** Width of the reveal's soft edge, as a share of the view. Wide, so it melts, not cuts. */
-const FEATHER = 0.35;
+const DISSOLVE = 0.38;
+/** Width of the reveal's soft edge, as a share of the house. Wide, so it melts, not cuts. */
+const FEATHER = 0.3;
+/** Gentle ease for the reveal: close to constant speed, so the edge crosses the house
+ *  evenly instead of rushing through the middle (which reads as a flash). */
+const easeSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
@@ -38,7 +41,7 @@ const flight = (p: number) => {
   const camera = easeInOut(clamp01((p - DISSOLVE) / (1 - DISSOLVE)));
   return {
     /** How far the reveal has travelled across the house (0–1). */
-    wipe: easeInOut(clamp01(p / DISSOLVE)),
+    wipe: easeSine(clamp01(p / DISSOLVE)),
     camera,
     land: 1 - LAND_DIM * camera,
   };
@@ -50,6 +53,8 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 /** The exterior doesn't change during the flight, so it isn't redrawn each frame. */
 const House = memo(HouseView);
+/** Nor is the interior while the camera is still (the whole reveal phase). */
+const Interior = memo(InteriorView);
 
 /** "living room 8%, kitchen dark, bedroom dark" */
 function describeLights(lights: readonly number[]) {
@@ -132,6 +137,9 @@ export function HouseStage({ entered }: { entered: boolean }) {
   }, [entered]);
   const flying = progress > 0 && progress < 1;
   const { wipe, camera: t, land } = flight(progress);
+  // Re-project the interior only when the camera has actually moved.
+  const section = useMemo(() => (flying ? sectionAt(t) : SECTION), [flying, t]);
+  const view = useMemo(() => (flying ? viewAt(t) : SECTION_VIEW), [flying, t]);
 
   // Slide the reveal's soft edge (a mask gradient inside the memoised exterior) across
   // the house. Its feathered band starts fully off the left of the view and ends fully
@@ -142,10 +150,13 @@ export function HouseStage({ entered }: { entered: boolean }) {
   useLayoutEffect(() => {
     const edge = stage.current?.querySelector('#h-reveal-edge');
     if (!edge) return;
-    const from = VIEW.x - VIEW.w * 0.1 - FEATHER * VIEW.w;
-    const to = VIEW.x + VIEW.w * 1.1;
+    // The soft band starts just left of the house and finishes just past it.
+    const span = BUILDING_SPAN.x1 - BUILDING_SPAN.x0;
+    const band = FEATHER * span;
+    const from = BUILDING_SPAN.x0 - band;
+    const to = BUILDING_SPAN.x1 + 1;
     const x1 = revealed > 0 ? from + revealed * (to - from) : VIEW.x - VIEW.w;
-    const x2 = revealed > 0 ? x1 + FEATHER * VIEW.w : VIEW.x - VIEW.w * 0.99;
+    const x2 = revealed > 0 ? x1 + band : VIEW.x - VIEW.w * 0.99;
     edge.setAttribute('x1', x1.toFixed(1));
     edge.setAttribute('x2', x2.toFixed(1));
   }, [revealed]);
@@ -267,8 +278,8 @@ export function HouseStage({ entered }: { entered: boolean }) {
         <Interior
           label={insideLabel}
           temp={temp}
-          section={flying ? sectionAt(t) : SECTION}
-          view={flying ? viewAt(t) : SECTION_VIEW}
+          section={section}
+          view={view}
           frame={flying ? t : 1}
         />
       </div>
