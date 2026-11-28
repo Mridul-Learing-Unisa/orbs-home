@@ -12,7 +12,7 @@ import './House.css';
 import './Interior.css';
 
 /** Half the crossfade: fade‑out then fade‑in, pure GPU opacity. */
-const CROSSFADE_HALF_MS = 350;
+const MORPH_MS = 1700;
 
 /** Stepping in or out: one continuous move, in two phases. */
 const FLIGHT_MS = 2800;
@@ -274,7 +274,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
 
   // Derive look from visualScene (the deferred scene), so CSS vars stay stable
   // during the fade-out and snap to new values while the stage is invisible.
-  const sceneData = SCENES[visualScene];
+  const sceneData = SCENES[scene];
   const look = HOUSE_SCENES[sceneData.name];
 
   const sun = skyPoint(look.sun, 0.85);
