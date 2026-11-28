@@ -158,6 +158,11 @@
 .house-stage {
   --px: 0;
   --py: 0;
+  /* Scene colours, sky positions, and camera focus move together. */
+  --scene-t: 1.7s cubic-bezier(0.45, 0, 0.2, 1);
+  --cam-t: var(--scene-t);
+  /* Direct slider changes stay responsive; scene changes slow them to match. */
+  --hand-t: 0.45s ease-out;
   /* How far the backdrop reaches into the sections above and below. */
   --bleed: 22vh;
   position: absolute;
@@ -165,9 +170,8 @@
   /* Behind the neighbouring sections' text, above the page's ambient glow. */
   z-index: -1;
   overflow: hidden;
-  /* Scene changes use a GPU-only opacity crossfade (see HouseStage.tsx), so the
-     only properties that still need CSS transitions are the ones driven by user
-     sliders (lights, blinds, volume) — just 5 cheap numeric interpolations. */
+  /* Interpolate the scene's registered properties together; slider-driven values
+     use the shorter hand timing except while a scene morph is active. */
   transition:
     --night var(--scene-t),
     --stars var(--scene-t),
@@ -211,6 +215,10 @@
       transparent 100%);
   -webkit-mask-image: var(--fade);
   mask-image: var(--fade);
+}
+
+.house-stage.is-morphing {
+  --hand-t: var(--scene-t);
 }
 
 .house-stage.is-crossfading {
