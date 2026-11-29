@@ -29,8 +29,9 @@
 
 .nav-logo {
   justify-self: start;
-  font-size: 0.9rem;
-  letter-spacing: 0.04em;
+  font-size: 2rem;
+  line-height: 1;
+  letter-spacing: 0.05em;
 }
 .nav-links {
   justify-self: end;
@@ -60,5 +61,8 @@
   .nav {
     gap: 10px;
     font-size: 0.8rem;
+  }
+  .nav-logo {
+    font-size: 1.45rem;
   }
 }
