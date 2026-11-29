@@ -92,7 +92,7 @@
   gap: 8px;
   font-size: 0.82rem;
 }
-.light-row span:last-child {
+.light-row > span:last-child {
   text-align: right;
   color: var(--sl);
 }
@@ -285,6 +285,56 @@
   }
   .scene-buttons button {
     font-size: 0.72rem;
+  }
+
+  /* Sliders become tall fill pills (see Range). Lights: one pill per room, side by
+     side, with the room's name underneath. The pill shows its own percentage. */
+  .tile--lights {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .tile--lights h4 {
+    grid-column: 1 / -1;
+  }
+  .light-row {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: 8px;
+  }
+  .light-row .fill {
+    flex: 1;
+  }
+  .light-row > span:last-child {
+    display: none;
+  }
+
+  /* Blinds and Sound: the content on the left, the pill down the right. */
+  .tile--blinds,
+  .tile--sound {
+    display: grid;
+    grid-template-columns: 1fr 72px;
+    grid-auto-rows: auto;
+    column-gap: 16px;
+  }
+  .tile--blinds > :not(.fill),
+  .tile--sound > :not(.fill) {
+    grid-column: 1;
+  }
+  .tile--blinds > .fill {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .tile--blinds {
+    grid-template-rows: auto 1fr;
+  }
+  .tile--sound > .fill {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+  .tile--sound .stepper {
+    margin-top: auto;
   }
 }
 

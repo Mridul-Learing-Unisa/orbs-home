@@ -41,3 +41,54 @@
     height: 24px;
   }
 }
+
+/* ---------- Phones: a tall pill that fills from the bottom ----------
+   touch-action: pan-x hands sideways swipes to the deck (to move between tiles)
+   and keeps up-and-down drags for the level; see FillRange in Range.tsx. */
+.fill {
+  position: relative;
+  width: 72px;
+  min-height: 120px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  touch-action: pan-x;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: ns-resize;
+  outline: 0;
+  transition: transform 0.25s cubic-bezier(0.3, 0, 0.2, 1);
+}
+/* A slight press-in while held, as iOS does. */
+.fill:active {
+  transform: scale(0.97);
+}
+.fill:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 0 2px var(--c3);
+}
+.fill-level {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--ow), color-mix(in oklab, var(--ow) 55%, var(--c3)));
+  transform: translateY(calc(100% - var(--v, 0%)));
+}
+.fill-value {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ow);
+  pointer-events: none;
+  transition: color 0.2s;
+}
+.fill-value--on {
+  color: #1a1a1d;
+}
