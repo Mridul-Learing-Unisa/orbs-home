@@ -166,7 +166,9 @@ function Tree({ base, h, scale }: { base: readonly [number, number]; h: number; 
  * Stepping inside, a section plane slices the building layer away to reveal the
  * interior beneath; the landscape stays.
  */
-export function House({ layer, label }: { layer: 'land' | 'building'; label?: string }) {
+/** Takes nothing that changes with the scene (its description is written onto it by
+ *  HouseStage), so a scene change doesn't rebuild the drawing. */
+export function House({ layer }: { layer: 'land' | 'building' }) {
   const far = VIEW.w * 4;
   const sb = SOLAR_BOUNDS;
   const frame = {
@@ -317,7 +319,6 @@ export function House({ layer, label }: { layer: 'land' | 'building'; label?: st
       className="house house--building"
       viewBox={`${VIEW.x - VIEW.w / 2} ${VIEW.y - VIEW.h / 2} ${VIEW.w * 2} ${VIEW.h * 2}`}
       role="img"
-      aria-label={label}
     >
       {/* The building and its garden: sliced away when stepping inside (see .slice). */}
       <g className="h-building">

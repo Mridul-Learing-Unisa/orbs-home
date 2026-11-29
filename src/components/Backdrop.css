@@ -8,6 +8,11 @@
  * Each .orb also drifts and breathes on its own slow loop, so the field is never still.
  */
 .ambient {
+  /* The page palette fades here rather than on the root (see global.css). */
+  transition:
+    --c1 1.6s ease,
+    --c2 1.6s ease,
+    --c3 1.6s ease;
   --p: 0;
   --vel: 0;
   --mx: 0;

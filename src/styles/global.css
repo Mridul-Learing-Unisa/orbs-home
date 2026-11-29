@@ -23,10 +23,11 @@
   --ow: #e8e7e4; /* off-white (primary text) */
   --gutter: clamp(20px, 5vw, 72px);
 
-  transition:
-    --c1 1.6s ease,
-    --c2 1.6s ease,
-    --c3 1.6s ease;
+  /* No palette fade here: animating these on the root restyles every element on the
+     page on every frame (thousands of them, with the house), which made scene changes
+     stutter on phones. The palette switches here in one step; the places where its
+     change is really seen fades it itself, on a handful of elements: the ambient
+     glow (Backdrop.css). Accents with their own colour transitions still fade. */
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);

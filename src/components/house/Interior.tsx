@@ -193,22 +193,22 @@ const Defs = memo(function Defs() {
   );
 });
 
+/**
+ * The section view. Deliberately takes nothing that changes with the scene: the
+ * description, the thermostat reading and the airflow colour are written onto it by
+ * HouseStage, so a scene change doesn't rebuild this whole drawing.
+ */
 export function Interior({
-  label,
-  temp,
   section: S,
   view,
   frame = 1,
 }: {
-  label: string;
-  temp: number;
   section: Section;
   view: { x: number; y: number; w: number; h: number };
   /** 0 = framed like the exterior, 1 = the interior's own frame (see House.css). */
   frame?: number;
 }) {
   const { living, kitchen, bedroom } = S.rooms;
-  const air = temp < 22 ? 'cool' : temp > 23 ? 'warm' : 'neutral';
   const t = S.thermostat;
   const solarBox = bounds(S.solar);
 
@@ -217,7 +217,6 @@ export function Interior({
       className="interior"
       viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
       role="img"
-      aria-label={label}
       style={{ '--k': frame } as CSSProperties}
     >
       <Defs />
@@ -243,13 +242,12 @@ export function Interior({
         <Room room={living}>
           <polygon className="i-vent" points={S.vent} />
           {S.airflow.map((d, i) => (
-            <path key={i} className={`i-air i-air--${air}`} d={d} />
+            <path key={i} className="i-air" d={d} />
           ))}
           <g transform={`translate(${t.x} ${t.y}) scale(${t.s})`} className="i-thermostat">
             <rect x={-0.2} y={-0.2} width={0.4} height={0.4} rx={0.06} />
-            <text y={0.055} textAnchor="middle">
-              {temp}°
-            </text>
+            {/* Reading written by HouseStage. */}
+            <text className="i-temp" y={0.055} textAnchor="middle" />
           </g>
           <g className="i-screen">
             <polygon points={S.screen} fill="#e9e7e2" />

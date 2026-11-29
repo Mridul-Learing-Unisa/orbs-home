@@ -167,11 +167,15 @@ export function HouseStage({ entered }: { entered: boolean }) {
     land.style.opacity = String(landOpacity);
     inside.style.opacity = String(interiorOpacity);
     el.style.opacity = String(exteriorOpacity);
-    // The view you're not in isn't painted at all at rest (opacity alone still paints
-    // it on every frame of a scene change). With reduced motion CSS delays the
-    // switch to the end of the crossfade (see House.css).
-    inside.style.visibility = interiorOpacity > 0 ? '' : 'hidden';
-    el.style.visibility = exteriorOpacity > 0 ? '' : 'hidden';
+    // The view you're not in is taken out of the page entirely at rest. Hidden (or
+    // transparent) it would still be restyled and painted on every frame of a scene
+    // change, roughly doubling the work. With reduced motion it's only made
+    // invisible instead, so CSS can crossfade it (see House.css).
+    const off = still ? { visibility: 'hidden', display: '' } : { visibility: '', display: 'none' };
+    inside.style.visibility = interiorOpacity > 0 ? '' : off.visibility;
+    inside.style.display = interiorOpacity > 0 ? '' : off.display;
+    el.style.visibility = exteriorOpacity > 0 ? '' : off.visibility;
+    el.style.display = exteriorOpacity > 0 ? '' : off.display;
     // The clip keeps everything right of the plane. It travels across everything in
     // the layer (pool and garden lights included), so nothing pops in or out.
     // It crosses the pool and terrace briskly, then spends most of its time crossing
@@ -192,7 +196,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
     // At rest: no transform at all, so the wrappers don't become layers of their own.
     outer.style.transform = flying ? `translate3d(${cut.toFixed(1)}px,0,0)` : '';
     inner.style.transform = flying ? `translate3d(${(-cut).toFixed(1)}px,0,0)` : '';
-  }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe]);
+  }, [exteriorOpacity, interiorOpacity, landOpacity, sliced, flying, wipe, still]);
 
   // While a scene change morphs, hand-set values (lights, blinds) take the slow
   // scene timing too, so the whole house changes together.
@@ -287,8 +291,18 @@ export function HouseStage({ entered }: { entered: boolean }) {
   const outsideLabel = `Outside the house — ${sceneData.name}: ${state}.`;
   const insideLabel = `Inside the house — ${sceneData.name}: ${INSIDE_PROPS[sceneData.name]}, ${state}.`;
 
+  // Scene-dependent text, written straight onto the drawings so they don't rebuild.
+  useLayoutEffect(() => {
+    const root = stage.current;
+    root?.querySelector('.house--building')?.setAttribute('aria-label', outsideLabel);
+    root?.querySelector('.interior')?.setAttribute('aria-label', insideLabel);
+    const reading = root?.querySelector('.i-temp');
+    if (reading) reading.textContent = `${temp}°`;
+  }, [outsideLabel, insideLabel, temp]);
+
   const className = [
     'house-stage',
+    `air-${temp < 22 ? 'cool' : temp > 23 ? 'warm' : 'neutral'}`,
     `scene-${sceneData.name.toLowerCase()}`,
     `focus-${look.focus}`,
     entered && 'is-inside',
@@ -307,8 +321,6 @@ export function HouseStage({ entered }: { entered: boolean }) {
       <House layer="land" />
       <div className="house-view" aria-hidden={!entered}>
         <Interior
-          label={insideLabel}
-          temp={temp}
           section={section}
           view={view}
           frame={flying ? t : 1}
@@ -317,7 +329,7 @@ export function HouseStage({ entered }: { entered: boolean }) {
       <div className="slice">
         <div className="slice-inner">
           <div className="house-view" aria-hidden={entered}>
-            <House layer="building" label={outsideLabel} />
+            <House layer="building" />
           </div>
         </div>
       </div>

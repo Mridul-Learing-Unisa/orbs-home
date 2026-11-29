@@ -128,15 +128,15 @@
     stroke 1.2s,
     opacity 1.2s;
 }
-.i-air--cool {
+.air-cool .i-air {
   stroke: #8fd0ff;
   opacity: 0.85;
 }
-.i-air--warm {
+.air-warm .i-air {
   stroke: #ffb35c;
   opacity: 0.85;
 }
-.i-air--neutral {
+.air-neutral .i-air {
   stroke: #ffffff;
   opacity: 0.2;
 }
