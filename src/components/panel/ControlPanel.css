@@ -235,27 +235,56 @@
   }
 }
 
+/* The tab bar only exists on phones (below). */
+.panel-tabs {
+  display: none;
+}
+
+/* Phones: one tile at a time, full width, with a tab bar to move between them.
+   Swiping works too; the tab bar follows (see ControlPanel). */
 @media (max-width: 760px) {
   .panel-edge {
-    padding: 8px;
+    padding: 6px;
     border-radius: 20px;
   }
-  .panel {
-    gap: 8px;
-    padding: 8px;
-    border-radius: 13px;
+  .panel-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 2px 2px 6px;
   }
-  /* Sized against the strip, so the next tile always peeks in. */
+  .panel-tabs button {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--sl);
+    font-size: 0.72rem;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    transition:
+      background 0.3s,
+      color 0.3s;
+  }
+  .panel-tabs button[aria-current='true'] {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--ow);
+  }
+  .panel {
+    position: relative;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 14px;
+  }
   .tile,
+  .tile--scene,
   .tile--lights,
   .tile--sound {
-    flex-basis: 74%;
-  }
-  .tile--scene {
-    flex-basis: 88%;
+    flex-basis: 100%;
   }
   .scene-buttons button {
-    font-size: 0.7rem;
+    font-size: 0.72rem;
   }
 }
 

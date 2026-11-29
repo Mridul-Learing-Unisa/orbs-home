@@ -322,7 +322,7 @@ export const BUILDING_SPAN = (() => {
   return { x0: Math.min(...xs), x1: Math.max(...xs) };
 })();
 
-/** Horizontal extent of the walls and roofs: the glowing plane only shows over these. */
+/** Horizontal extent of the walls and roofs: the slice spends most of its time crossing these. */
 export const WALL_SPAN = (() => {
   const walls = /^(living|kitchen|upper|livingRoof|kitchenRoof|upperRoof|blade)-/;
   const xs = FACES.filter((f) => walls.test(f.id)).flatMap((f) => f.points.split(' ').map((p) => Number(p.split(',')[0])));

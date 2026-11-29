@@ -143,6 +143,14 @@
   }
 }
 
+/* Touch screens have no hover to pause the float, so the deck would drift under the
+   finger: keep it still there (and on phones generally). */
+@media (pointer: coarse), (max-width: 760px) {
+  .scenes-panel .panel-edge {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .scenes-panel .panel-edge {
     animation: none;

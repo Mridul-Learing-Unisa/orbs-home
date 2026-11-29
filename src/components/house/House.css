@@ -290,27 +290,14 @@
 
 .slice {
   overflow: hidden;
+  /* Only the left edge may clip: it reaches far past the right, so sliding it left
+     (the cut starts and ends off-screen on narrow screens) never cuts the house's
+     right side. The stage itself still clips at its own edges. */
+  right: -200vw;
 }
-
-/* The section plane's line of light, moved and faded by HouseStage. */
-.cutline {
-  position: absolute;
-  left: -1px;
-  top: 0;
-  width: 2px;
-  opacity: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
-  background: linear-gradient(transparent, #fff 15%, #fff 85%, transparent);
-}
-
-.cutline::before {
-  content: '';
-  position: absolute;
-  inset: 0 -26px;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c3) 55%, transparent), transparent);
-  -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
-  mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
+.slice-inner {
+  /* Back to exactly the stage's size, so the building is framed as usual. */
+  right: 200vw;
 }
 
 /* GPU layers only while flying, when the slice and fades are pure compositing. At
@@ -609,13 +596,20 @@
 
 @media (max-width: 760px) {
   .house-stage {
-    --house-w: 136vw;
-    --house-dx: 4vw;
-    --house-dy: -3vh;
-    /* Wider than the screen: the screen edge crops it, cleanly. */
-    --in-w: 128vw;
+    /* Both views fit the screen width (their framing has some margin built in),
+       centred in the space between the heading and the deck. */
+    --house-w: 112vw;
+    --house-dx: 0px;
+    --house-dy: -40px;
+    --in-w: 98vw;
     --in-dx: 0px;
-    --in-dy: 4vh;
+    --in-dy: -40px;
+  }
+  /* No camera lean on phones: on a narrow screen it would push the cutaway's edges
+     off-screen. The dimmed rooms still show which room the scene is about.
+     (Scoped to the stage so it outranks the camera rule in Interior.css.) */
+  .house-stage .i-cam {
+    transform: none;
   }
 
 }
